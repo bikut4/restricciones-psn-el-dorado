@@ -1792,7 +1792,8 @@ function motivoBloqueo(psn) {
     const a = AFECTADAS.get(psn);
     if (!a)
         return null;
-    const yo = RED.ids[psn], otra = RED.ids[a.origen];
+    const yo = RED.ids[psn];
+    const otra = RED.ids[a.origen] + (E15IDX.includes(psn) && E15IDX.includes(a.origen) ? ' (es el mismo puesto E15)' : '');
     if (esCierre(a.efecto))
         return 'La ' + yo + ' está restringida: no se puede usar mientras la ' + otra + ' esté en uso.';
     if (a.efecto === 4 /* Efecto.Movimiento */)
@@ -1936,6 +1937,8 @@ function fraseEfecto(efecto, maxCat, k) {
     }
 }
 const esCierre = (e) => e === 1 /* Efecto.Cerrada */ || e === 5 /* Efecto.CerradaCondicional */;
+/** Las afectadas, primero las que no se pueden usar y luego en el orden de la plataforma. */
+const filasOrdenadas = () => [...AFECTADAS.entries()].sort((a, b) => (esCierre(a[1].efecto) ? 0 : 1) - (esCierre(b[1].efecto) ? 0 : 1) || RED.rank[a[0]] - RED.rank[b[0]]);
 function pintarHoja() {
     const hoja = $('hoja');
     if (!EST.seleccion.size) {
@@ -1964,50 +1967,46 @@ function pintarHoja() {
     else {
         ficha.hidden = true;
     }
-    /* las otras variantes de la E15 elegida son el mismo puesto: se dicen en una línea aparte */
+    /* las otras variantes de la E15 elegida van en la lista como cualquier otra posición;
+       aquí se dicen todas juntas para que se vea de un vistazo qué queda del puesto */
     const hermanas = new Set();
     for (const p of elegidas)
         for (const q of hermanasE15(p))
             if (!EST.seleccion.has(q))
                 hermanas.add(q);
     let cerradas = 0, limitadas = 0;
-    for (const [psn, a] of AFECTADAS)
-        if (!hermanas.has(psn))
-            esCierre(a.efecto) ? cerradas++ : limitadas++;
-    if (hermanas.size) {
+    for (const [, a] of AFECTADAS)
+        esCierre(a.efecto) ? cerradas++ : limitadas++;
+    const e15Txt = () => {
         const sinUso = [...hermanas].filter((q) => AFECTADAS.has(q)).map((q) => RED.ids[q]);
         const libres = [...hermanas].filter((q) => !AFECTADAS.has(q)).map((q) => RED.ids[q]);
         const y = (l) => l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0];
         const partes = [];
         if (sinUso.length)
-            partes.push('En el mismo puesto quedan sin uso ' + y(sinUso));
+            partes.push('De la E15 no se pueden usar ' + y(sinUso) + ' (es el mismo puesto)');
         if (libres.length)
-            partes.push((libres.length === 1 ? 'La ' + libres[0] + ' sí se puede ocupar' : y(libres) + ' sí se pueden ocupar') + ' a la vez');
-        ficha.textContent = (ficha.hidden ? '' : ficha.textContent + ' · ') + partes.join('. ') + '.';
-        ficha.hidden = false;
-    }
+            partes.push((libres.length === 1 ? 'la ' + libres[0] + ' sí se puede ocupar' : y(libres) + ' sí se pueden ocupar') + ' a la vez');
+        return partes.join('; ') + '.';
+    };
     const cual = elegidas.length === 1 ? 'la ' + RED.ids[elegidas[0]] : 'estas ' + elegidas.length;
     const conAvion = hayAvion() ? ' con ' + (EST.modelo ? 'el ' + EST.modelo : 'un avión tamaño ' + CATS[EST.cat]) : '';
     txt('hojaResumen', cerradas || limitadas
         ? 'Si ocupas ' + cual + conAvion + ': ' +
             (cerradas ? cerradas + (cerradas === 1 ? ' posición no se puede usar' : ' posiciones no se pueden usar') : '') +
             (cerradas && limitadas ? ' y ' : '') +
-            (limitadas ? limitadas + (limitadas === 1 ? ' queda limitada' : ' quedan limitadas') : '')
-        : 'Ocupar ' + cual + conAvion + ' no afecta a ninguna otra posición.');
+            (limitadas ? limitadas + (limitadas === 1 ? ' queda limitada' : ' quedan limitadas') : '') +
+            '.' + (hermanas.size ? ' ' + e15Txt() : '')
+        : 'Ocupar ' + cual + conAvion + ' no afecta a ninguna otra posición.' + (hermanas.size ? ' ' + e15Txt() : ''));
     const lista = $('hojaLista');
     lista.replaceChildren();
-    const filas = [...AFECTADAS.entries()].sort((a, b) => (a[1].efecto === 1 /* Efecto.Cerrada */ ? 0 : 1) - (b[1].efecto === 1 /* Efecto.Cerrada */ ? 0 : 1) ||
-        RED.rank[a[0]] - RED.rank[b[0]]);
-    for (const [psn, a] of filas)
-        if (!hermanas.has(psn))
-            lista.append(fila(a.origen, psn, a.efecto, a.maxCat, a.regla, false));
+    for (const [psn, a] of filasOrdenadas())
+        lista.append(fila(a.origen, psn, a.efecto, a.maxCat, a.regla, false));
     /* la pregunta al revés */
     const inv = $('hojaInverso');
     inv.replaceChildren();
     if (elegidas.length === 1) {
         const yo = RED.ids[elegidas[0]];
-        const hs = hermanasE15(elegidas[0]);
-        const quien = quienAfectaA(elegidas[0]).filter((q) => !hs.includes(q.origen));
+        const quien = quienAfectaA(elegidas[0]);
         txt('hojaInversoTitulo', quien.length
             ? 'Y al revés: la ' + yo + ' se ve afectada si ocupan ' + quien.length +
                 (quien.length === 1 ? ' posición' : ' posiciones')
@@ -2044,6 +2043,8 @@ function fila(desde, hacia, efecto, maxCat, regla, inverso) {
         dice = fraseEfecto(efecto, maxCat, regla);
         porque = 'mientras la ' + RED.ids[desde] + ' esté ocupada ' + fraseCondicion(regla);
     }
+    if (E15IDX.includes(desde) && E15IDX.includes(hacia))
+        porque = 'es el mismo puesto E15: ' + porque;
     b.innerHTML = `<b>${esc(RED.ids[otra])}</b><span>${esc(dice)}</span><small>${esc(porque)}</small>`;
     b.onclick = () => { irA(PX[otra], PY[otra], Math.max(CAM.k, 1), 420); };
     return b;
