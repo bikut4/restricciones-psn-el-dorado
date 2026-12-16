@@ -15,7 +15,9 @@ aplicación. Esta es solo el consultor de restricciones, y por eso abre en un se
   - **Al revés**: qué posiciones, al ocuparse, la dejan a ella sin uso.
 - **Eliges un avión** (por tipo o por categoría) y el mapa marca con un aro verde dónde cabe, atenúa
   donde no, y te dice en cuántas de las 137 entra. Las restricciones se recalculan con ese avión.
-- Puedes elegir **varias posiciones a la vez** para ver el efecto combinado.
+- Por defecto se elige **una posición a la vez**. En el menú se puede prender *elegir varias*
+  para ver el efecto combinado; ahí, si tocas una que las elegidas ya restringen, no se suma y
+  sale un aviso diciendo cuál la restringe.
 - Se instala en el celular y **funciona sin señal**.
 - **No pide nada a la red al abrir.** El mapa de vectores va dentro del archivo. La foto
   satelital está apagada y es opcional: se enciende en el menú, y ahí se puede bajar
@@ -46,14 +48,16 @@ src/ui/
   50-fondo      el satélite, en su propia capa, bajado completo al abrir
   90-app        la interfaz
 datos/        reglas, geometría del mapa real, esquema y siluetas
-herramientas/ armar.mjs · probar.py
+  fuente/     lo que exporta la aplicación original, antes de aplicarle lo guardado
+herramientas/ armar.mjs · probar.py · exportar.py
 ```
 
-Dos comandos:
+Tres comandos:
 
 ```
 node herramientas/armar.mjs                 # compila y arma las dos entregas
 python3 -I herramientas/probar.py --shot    # humo en tres pantallas + medición
+python3 -I herramientas/exportar.py         # rehace los datos desde datos/fuente/
 ```
 
 ## Lo medido
@@ -77,10 +81,19 @@ El motor de reglas es el mismo que el de la aplicación grande, verificado contr
 
 No es la asignación real de OPAIN: sirve para consultar y planear, no para operar.
 
-## Si cambian las reglas
+## Si cambian las reglas o se mueven posiciones
 
-Se edita `datos/reglas.json` y se vuelve a armar. La aplicación grande
-(`mapa-psn-el-dorado`) usa el mismo archivo: conviene cambiarlo en un solo lado y copiarlo.
+Este repositorio es independiente: trae en `datos/fuente/` los tres archivos que exporta la
+aplicación original (`emb.json`, `geo_mapa.json`, `reglas.json`) y los convierte él mismo.
+
+1. Copia esos tres archivos actualizados a `datos/fuente/`.
+2. `python3 -I herramientas/exportar.py` — aplica encima las posiciones y reglas que estén
+   guardadas dentro de `emb.json` (sin eso, 127 posiciones quedan mal ubicadas).
+3. `node herramientas/armar.mjs` y `python3 -I herramientas/probar.py`.
+
+Para un cambio suelto de una regla basta editar `datos/reglas.json` y volver a armar, pero
+entonces conviene hacer el mismo cambio en la aplicación grande (`mapa-psn-el-dorado`), que
+usa la misma tabla.
 
 ## Lo que se aprendió midiendo
 
@@ -92,7 +105,7 @@ Se edita `datos/reglas.json` y se vuelve a armar. La aplicación grande
 - Guardar las capas quietas en una lámina aparte para pegarla corrida **salió peor**: copiar
   esa lámina costaba 83 ms por cuadro, más que volver a trazar todo. Se quitó.
 - Las posiciones del mapa real salen de `geo_mapa.json` **más las correcciones que el usuario
-  guardó en la v1** (`data/emb.json`). Se aplican con `tools/exportar.py` del otro repositorio.
-  Sin eso, 127 posiciones quedan donde estaban antes de acomodarlas.
+  guardó en la v1** (`emb.json`). Se aplican con `herramientas/exportar.py`. Sin eso, 127
+  posiciones quedan donde estaban antes de acomodarlas.
 - La **E15** es un solo puesto con cinco variantes según el avión; en el mapa se dibuja una sola,
   como en la versión original, y cambia a la variante que admite el avión elegido.

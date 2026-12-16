@@ -1,0 +1,46 @@
+# Restricciones PSN · El Dorado — notas para Claude
+
+Este repositorio es **una sola aplicación**: el consultor de restricciones entre posiciones de
+estacionamiento de El Dorado. Es independiente. La aplicación grande (mapa con ocupación,
+línea del tiempo y análisis de capacidad) vive en **otro repositorio**, `bikut4/mapa-psn-el-dorado`,
+y se trabaja **en otro chat**. No mezclar las dos.
+
+## Lo que hay que saber antes de tocar nada
+
+- **TypeScript sin librerías, sin bundler y sin red.** Los archivos de `src/` no tienen
+  `import`/`export`: comparten ámbito global y los concatena `herramientas/armar.mjs`.
+  No se pueden instalar paquetes: el contenedor no tiene salida a internet salvo el proxy.
+- **El mapa es un lienzo (canvas)**, no elementos del documento.
+- **Las reglas se compilan una vez** a tablas de enteros (`Uint16Array`/`Uint8Array`) con índice
+  por posición de origen y por posición afectada. Ver `src/nucleo/20-red.ts`.
+- **Las posiciones del mapa real** no son las de `geo_mapa.json` tal cual: encima van las
+  correcciones que el usuario guardó en la v1, dentro de `emb.json`. Las aplica
+  `herramientas/exportar.py`. Si alguien exporta el archivo base sin eso, 127 posiciones quedan
+  mal ubicadas, y el usuario lo nota.
+- **La E15** es un solo puesto con cinco variantes (E15A–E15D); en el mapa se dibuja una sola.
+
+## Los tres comandos
+
+```
+node herramientas/armar.mjs                 # compila y arma dist/index.html y dist/app/
+python3 -I herramientas/probar.py           # humo en teléfono, horizontal, computador y app
+python3 -I herramientas/exportar.py         # rehace datos/ desde datos/fuente/
+```
+
+Antes de dar algo por terminado: `armar` y `probar`, y que `probar` diga **TODO BIEN**.
+
+## Lo que el usuario pidió y hay que conservar
+
+- Que **no pida nada a la red al abrir** (la foto satelital es opcional y se enciende en el menú).
+- Que el movimiento del mapa sea fluido: mientras se arrastra se baja la densidad de píxeles.
+  **No** volver a meter una capa fija cacheada: se midió y salió peor (83 ms por cuadro).
+- Que los mensajes digan en español corriente qué pasa y por qué
+  («no se puede usar · mientras la 38 esté ocupada con cualquier avión»).
+- Que por defecto se elija **una sola posición**, con casilla en el menú para varias, y que al
+  sumar una posición ya restringida no se elija y salga el aviso.
+
+## Lo que no se hace
+
+- Flightradar24 prohíbe la extracción automatizada: no se usa.
+- `eldorado.aero` tiene control antibot: no se resuelven captchas.
+- No se piden ni se manejan credenciales ni claves del usuario.
