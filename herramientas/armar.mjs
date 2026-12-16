@@ -51,7 +51,14 @@ const arranqueApp = `
   var n=['reglas','geo_mapa','esquema','flota'];
   var p=await Promise.all(n.map(function(x){return fetch('./datos/'+x+'.json').then(function(r){return r.json();});}));
   arrancar({reglas:p[0],geo:p[1],esquema:p[2],flota:p[3]});
-  if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(function(){});
+  if('serviceWorker' in navigator){
+    /* si ya había una versión guardada y llega una nueva, se recarga una vez para mostrarla */
+    var habia=!!navigator.serviceWorker.controller, recargada=false;
+    navigator.serviceWorker.addEventListener('controllerchange',function(){
+      if(habia&&!recargada){recargada=true;location.reload();}
+    });
+    navigator.serviceWorker.register('./sw.js').catch(function(){});
+  }
 })();`;
 writeFileSync(salida + '/index.html', plantilla
   .replace('<!--@manifiesto@-->', '<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icono.svg">')
