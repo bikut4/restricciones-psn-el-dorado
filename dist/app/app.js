@@ -885,6 +885,9 @@ function dibujarRotulos(v) {
             continue;
         const t = E15IDX.includes(p) ? rotuloE15 : RED.ids[p];
         ctx.strokeText(t, PX[p], y);
+        /* el número de la posición elegida va en verde, como el avión */
+        const elegida = EST.seleccion.has(p) || (E15IDX.includes(p) && e15Elegidas.length > 0);
+        ctx.fillStyle = elegida ? COLOR.avionElegido : COLOR.texto;
         ctx.fillText(t, PX[p], y);
     }
 }
