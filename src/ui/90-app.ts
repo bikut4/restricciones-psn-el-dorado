@@ -27,6 +27,7 @@ async function arrancar(p: Paquete): Promise<void> {
   paso('Preparando las posiciones y las reglas…', 6);
   await respirar();
   compilarRed(p.reglas);
+  for (const id in p.reglas.positions) FISICO[id] = p.reglas.positions[id].physical || '';
   cargarGeometriaFlota(p.flota);
 
   paso('Dibujando las aeronaves…', 14);
@@ -37,7 +38,7 @@ async function arrancar(p: Paquete): Promise<void> {
   await respirar();
   iniciarLienzo($('lienzo') as HTMLCanvasElement, p.geo, p.esquema);
   iniciarFondo($('fondoCapa'));
-  conectarGestos($('lienzo'), tocarPosicion);
+  conectarGestos($('lienzo'), tocarMapa);
   window.addEventListener('resize', () => { ajustarTamano(); if (window.__fondoCam) window.__fondoCam(); });
   encuadrar(0, 0, MUNDO.w, MUNDO.h, 20, 0);
   if (window.__fondoCam) window.__fondoCam();
@@ -102,6 +103,73 @@ function tocarPosicion(psn: number): void {
   }
   tras();
 }
+/* ---------- la E15 ----------
+   Es un solo puesto con cinco variantes, y en el mapa se dibuja una sola.  Tocarla abre
+   un selector con las cinco; las restricciones se muestran para la que se elija. */
+
+/** Límites físicos de cada posición, tal como vienen en las reglas («Max Span: 70 m»). */
+const FISICO: Record<string, string> = {};
+
+/** «Max Span: 70 m, Max lenght: 30 m» → «envergadura hasta 70 m, largo hasta 30 m». */
+function fisicoEnEspanol(t: string): string {
+  if (!t || t === 'N/A') return '';
+  return t.split(',').map((parte) => {
+    const m = parte.trim().match(/^(max|min)\s*(span|leng?ht?|length)\s*:\s*(.+)$/i);
+    if (!m) return parte.trim();
+    const que = /span/i.test(m[2]) ? 'envergadura' : 'largo';
+    const valor = m[3].replace(/(\d)\s*m$/i, '$1 m');
+    return que + (m[1].toLowerCase() === 'max' ? ' hasta ' : ' de más de ') + valor;
+  }).join(', ');
+}
+
+/** ¿Hay alguna regla entre estas dos posiciones, en cualquier sentido? */
+function seEstorban(a: number, b: number): boolean {
+  for (const q of quienAfectaA(a)) if (q.origen === b) return true;
+  for (const q of quienAfectaA(b)) if (q.origen === a) return true;
+  return false;
+}
+
+/** Las otras variantes de la E15 cuando la elegida es una de ellas. */
+const hermanasE15 = (p: number): number[] => (E15IDX.includes(p) ? E15IDX.filter((q) => q !== p) : []);
+
+function abrirE15(): void {
+  abrir('menu', false);
+  const lista = $('e15Lista');
+  lista.replaceChildren();
+  const c = hayAvion() ? (EST.modelo ? RED.catDeModelo.get(EST.modelo) ?? -1 : EST.cat) : -1;
+  const nom = EST.modelo ? 'el ' + EST.modelo : 'un avión tamaño ' + CATS[EST.cat];
+  for (const p of E15IDX) {
+    const id = RED.ids[p];
+    const rango = RED.min[p] === RED.max[p] ? 'solo tamaño ' + CATS[RED.max[p]]
+      : 'tamaño ' + CATS[RED.min[p]] + ' a ' + CATS[RED.max[p]];
+    const fis = fisicoEnEspanol(FISICO[id]);
+    let nota = '';
+    if (EST.seleccion.has(p)) nota = 'elegida · toca para quitarla';
+    else if (c >= 0) nota = cabe(p, c) ? '✓ ' + nom + ' cabe aquí' : '✕ ' + nom + ' no cabe aquí';
+    const b = document.createElement('button');
+    b.className = 'avionItem e15Item' + (EST.seleccion.has(p) ? ' on' : '') + (c >= 0 && !cabe(p, c) ? ' noCabe' : '');
+    b.innerHTML = `<b>${esc(id)}</b><span>${esc(rango + (fis ? ' · ' + fis : ''))}</span>` +
+      (nota ? `<small>${esc(nota)}</small>` : '');
+    b.onclick = () => { abrir('e15', false); tocarPosicion(p); };
+    lista.append(b);
+  }
+  /* las que no se estorban entre sí se pueden ocupar a la vez */
+  const juntas: string[] = [];
+  for (let i = 0; i < E15IDX.length; i++)
+    for (let j = i + 1; j < E15IDX.length; j++)
+      if (!seEstorban(E15IDX[i], E15IDX[j])) juntas.push(RED.ids[E15IDX[i]] + ' y ' + RED.ids[E15IDX[j]]);
+  txt('e15Nota', 'Es un solo puesto: al ocupar una variante, las demás no se pueden usar' +
+    (juntas.length ? ', salvo ' + juntas.join(', ') + ', que se pueden ocupar a la vez.' : '.'));
+  abrir('e15', true);
+}
+
+/** Lo que pasa al tocar el mapa: la E15 pregunta primero cuál de sus variantes. */
+function tocarMapa(psn: number): void {
+  if (!oculto('e15')) abrir('e15', false);
+  if (E15IDX.includes(psn)) { abrirE15(); return; }
+  tocarPosicion(psn);
+}
+
 function tras(): void {
   recalcular();
   pintarHoja();
@@ -165,8 +233,21 @@ function pintarHoja(): void {
     ficha.hidden = false;
   } else { ficha.hidden = true; }
 
+  /* las otras variantes de la E15 elegida son el mismo puesto: se dicen en una línea aparte */
+  const hermanas = new Set<number>();
+  for (const p of elegidas) for (const q of hermanasE15(p)) if (!EST.seleccion.has(q)) hermanas.add(q);
   let cerradas = 0, limitadas = 0;
-  for (const [, a] of AFECTADAS) esCierre(a.efecto) ? cerradas++ : limitadas++;
+  for (const [psn, a] of AFECTADAS) if (!hermanas.has(psn)) esCierre(a.efecto) ? cerradas++ : limitadas++;
+  if (hermanas.size) {
+    const sinUso = [...hermanas].filter((q) => AFECTADAS.has(q)).map((q) => RED.ids[q]);
+    const libres = [...hermanas].filter((q) => !AFECTADAS.has(q)).map((q) => RED.ids[q]);
+    const y = (l: string[]): string => l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0];
+    const partes: string[] = [];
+    if (sinUso.length) partes.push('En el mismo puesto quedan sin uso ' + y(sinUso));
+    if (libres.length) partes.push((libres.length === 1 ? 'La ' + libres[0] + ' sí se puede ocupar' : y(libres) + ' sí se pueden ocupar') + ' a la vez');
+    ficha.textContent = (ficha.hidden ? '' : ficha.textContent + ' · ') + partes.join('. ') + '.';
+    ficha.hidden = false;
+  }
   const cual = elegidas.length === 1 ? 'la ' + RED.ids[elegidas[0]] : 'estas ' + elegidas.length;
   const conAvion = hayAvion() ? ' con ' + (EST.modelo ? 'el ' + EST.modelo : 'un avión tamaño ' + CATS[EST.cat]) : '';
   txt('hojaResumen', cerradas || limitadas
@@ -181,14 +262,15 @@ function pintarHoja(): void {
   const filas = [...AFECTADAS.entries()].sort((a, b) =>
     (a[1].efecto === Efecto.Cerrada ? 0 : 1) - (b[1].efecto === Efecto.Cerrada ? 0 : 1) ||
     RED.rank[a[0]] - RED.rank[b[0]]);
-  for (const [psn, a] of filas) lista.append(fila(a.origen, psn, a.efecto, a.maxCat, a.regla, false));
+  for (const [psn, a] of filas) if (!hermanas.has(psn)) lista.append(fila(a.origen, psn, a.efecto, a.maxCat, a.regla, false));
 
   /* la pregunta al revés */
   const inv = $('hojaInverso');
   inv.replaceChildren();
   if (elegidas.length === 1) {
     const yo = RED.ids[elegidas[0]];
-    const quien = quienAfectaA(elegidas[0]);
+    const hs = hermanasE15(elegidas[0]);
+    const quien = quienAfectaA(elegidas[0]).filter((q) => !hs.includes(q.origen));
     txt('hojaInversoTitulo', quien.length
       ? 'Y al revés: la ' + yo + ' se ve afectada si ocupan ' + quien.length +
         (quien.length === 1 ? ' posición' : ' posiciones')
@@ -281,6 +363,8 @@ function conectarInterfaz(): void {
   $('miAvion').onclick = () => { abrir('menu', false); abrir('avion', true); pintarAvion(); };
   $('miLimpiar').onclick = () => { abrir('menu', false); limpiarSeleccion(); };
   $('hojaCerrar').onclick = limpiarSeleccion;
+  $('e15Cerrar').onclick = () => abrir('e15', false);
+  $('e15').onclick = (e) => { if (e.target === $('e15')) abrir('e15', false); };
 
   $('btnVista').onclick = () => {
     EST.vista = EST.vista === 'real' ? 'esquema' : 'real';
@@ -348,6 +432,11 @@ function conectarInterfaz(): void {
   const buscar = $('buscar') as HTMLInputElement;
   const ir = (): void => {
     const q = buscar.value.trim().toUpperCase();
+    if (q === 'E15' && E15IDX.length > 1) {
+      irA(PX[E15IDX[0]], PY[E15IDX[0]], Math.max(CAM.k, 1.2), 450);
+      abrirE15();
+      return;
+    }
     const p = RED.indice.get(q);
     if (p === undefined) return;
     EST.seleccion.clear();

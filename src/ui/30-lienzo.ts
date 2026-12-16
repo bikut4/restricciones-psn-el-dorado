@@ -328,11 +328,14 @@ function dibujarRotulos(v: Vista): void {
   ctx.lineWidth = 4.5 / CAM.k;
   ctx.strokeStyle = COLOR.textoHalo;
   ctx.fillStyle = COLOR.texto;
+  /* la E15 se rotula con la variante elegida, o solo «E15» si no hay ninguna */
+  const e15Elegidas = E15IDX.filter((q) => EST.seleccion.has(q)).map((q) => RED.ids[q]);
+  const rotuloE15 = e15Elegidas.length ? e15Elegidas.join(' + ') : 'E15';
   for (let p = 0; p < RED.n; p++) {
     if (OCULTA[p]) continue;
     const y = PY[p] + 30 * UPM;
     if (!visible(v, PX[p], y, 40 * UPM)) continue;
-    const t = E15IDX.includes(p) ? 'E15' : RED.ids[p];
+    const t = E15IDX.includes(p) ? rotuloE15 : RED.ids[p];
     ctx.strokeText(t, PX[p], y);
     ctx.fillText(t, PX[p], y);
   }

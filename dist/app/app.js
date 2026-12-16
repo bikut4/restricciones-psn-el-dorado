@@ -907,13 +907,16 @@ function dibujarRotulos(v) {
     ctx.lineWidth = 4.5 / CAM.k;
     ctx.strokeStyle = COLOR.textoHalo;
     ctx.fillStyle = COLOR.texto;
+    /* la E15 se rotula con la variante elegida, o solo «E15» si no hay ninguna */
+    const e15Elegidas = E15IDX.filter((q) => EST.seleccion.has(q)).map((q) => RED.ids[q]);
+    const rotuloE15 = e15Elegidas.length ? e15Elegidas.join(' + ') : 'E15';
     for (let p = 0; p < RED.n; p++) {
         if (OCULTA[p])
             continue;
         const y = PY[p] + 30 * UPM;
         if (!visible(v, PX[p], y, 40 * UPM))
             continue;
-        const t = E15IDX.includes(p) ? 'E15' : RED.ids[p];
+        const t = E15IDX.includes(p) ? rotuloE15 : RED.ids[p];
         ctx.strokeText(t, PX[p], y);
         ctx.fillText(t, PX[p], y);
     }
@@ -1181,6 +1184,8 @@ function ponerTeselas() {
     if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 160)
         for (let ty = y0; ty <= y1; ty++)
             for (let tx = x0; tx <= x1; tx++) {
+                if (!teselaEnAeropuerto(z, tx, ty))
+                    continue; /* fuera del aeropuerto no se pide */
                 const im = asegurarTesela(z, tx, ty);
                 if (!im)
                     continue;
@@ -1199,9 +1204,83 @@ function ponerTeselas() {
     capaFondo.style.opacity = String(opacidadFondo / 100);
     grupoDe(z).style.display = '';
 }
+/* ---------- solo el aeropuerto ----------
+   La foto se pide únicamente dentro del contorno del aeropuerto: pistas, calles,
+   plataformas, edificios y posiciones, con un borde corto.  Los barrios de alrededor
+   no sirven para nada aquí y eran la mayor parte de la descarga. */
+const BORDE_M = 150;
+let CONTORNO = [];
+let CAJA = { x0: 0, y0: 0, x1: 0, y1: 0 };
+/** Envolvente convexa (cadena monótona) de todo lo que es aeropuerto, en coordenadas de mundo. */
+function contornoAeropuerto() {
+    if (CONTORNO.length)
+        return CONTORNO;
+    const pts = [];
+    for (const id in GEO.pos)
+        pts.push([GEO.pos[id].x, GEO.pos[id].y]);
+    for (const k in GEO.rw)
+        pts.push(GEO.rw[k]);
+    for (const t of GEO.taxi)
+        for (const q of t.pts)
+            pts.push(q);
+    for (const b of GEO.blds)
+        for (const q of b.pts)
+            pts.push(q);
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const giro = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const abajo = [], arriba = [];
+    for (const q of pts) {
+        while (abajo.length >= 2 && giro(abajo[abajo.length - 2], abajo[abajo.length - 1], q) <= 0)
+            abajo.pop();
+        abajo.push(q);
+    }
+    for (let i = pts.length - 1; i >= 0; i--) {
+        const q = pts[i];
+        while (arriba.length >= 2 && giro(arriba[arriba.length - 2], arriba[arriba.length - 1], q) <= 0)
+            arriba.pop();
+        arriba.push(q);
+    }
+    CONTORNO = abajo.slice(0, -1).concat(arriba.slice(0, -1));
+    const b = BORDE_M * GEO.S;
+    CAJA = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (const [x, y] of CONTORNO) {
+        CAJA.x0 = Math.min(CAJA.x0, x - b);
+        CAJA.y0 = Math.min(CAJA.y0, y - b);
+        CAJA.x1 = Math.max(CAJA.x1, x + b);
+        CAJA.y1 = Math.max(CAJA.y1, y + b);
+    }
+    return CONTORNO;
+}
+/** Distancia de un punto al contorno del aeropuerto; 0 si está adentro. */
+function distanciaAlAeropuerto(x, y) {
+    const c = contornoAeropuerto();
+    if (c.length < 3)
+        return 0;
+    let pos = false, neg = false, mejor = Infinity;
+    for (let i = 0; i < c.length; i++) {
+        const [ax, ay] = c[i], [bx, by] = c[(i + 1) % c.length];
+        const lado = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+        if (lado > 0)
+            pos = true;
+        else if (lado < 0)
+            neg = true;
+        const dx = bx - ax, dy = by - ay;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+        mejor = Math.min(mejor, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+    }
+    return pos && neg ? mejor : 0;
+}
+/** ¿Esta tesela toca el aeropuerto (con su borde)? */
+function teselaEnAeropuerto(z, tx, ty) {
+    const A = aMundoLL(latDeTy(ty, z), lonDeTx(tx, z));
+    const B = aMundoLL(latDeTy(ty + 1, z), lonDeTx(tx + 1, z));
+    const medio = Math.hypot(B.x - A.x, B.y - A.y) / 2;
+    return distanciaAlAeropuerto((A.x + B.x) / 2, (A.y + B.y) / 2) <= BORDE_M * GEO.S + medio;
+}
 function rangoAeropuerto(z) {
-    const nw = aLatLon(-200, -200);
-    const se = aLatLon(GEO.W + 200, GEO.H + 200);
+    contornoAeropuerto();
+    const nw = aLatLon(CAJA.x0, CAJA.y0);
+    const se = aLatLon(CAJA.x1, CAJA.y1);
     return {
         x0: Math.floor(txDeLon(nw.lon, z)), x1: Math.floor(txDeLon(se.lon, z)),
         y0: Math.floor(tyDeLat(nw.lat, z)), y1: Math.floor(tyDeLat(se.lat, z)),
@@ -1223,7 +1302,7 @@ function cercaDeAlgunaPosicion(z, tx, ty, metros) {
     }
     return false;
 }
-const vale = (z, tx, ty) => z < 16 ? true : cercaDeAlgunaPosicion(z, tx, ty, z >= 17 ? 400 : 700);
+const vale = (z, tx, ty) => teselaEnAeropuerto(z, tx, ty) && (z < 16 || cercaDeAlgunaPosicion(z, tx, ty, z >= 17 ? 400 : 700));
 /** Cuántas teselas hacen falta para cubrir todo el aeropuerto entre dos niveles. */
 function cuentaPrecarga(zMin = Z_MIN, zMax = Z_MAX) {
     let n = 0;
@@ -1315,6 +1394,8 @@ async function arrancar(p) {
     paso('Preparando las posiciones y las reglas…', 6);
     await respirar();
     compilarRed(p.reglas);
+    for (const id in p.reglas.positions)
+        FISICO[id] = p.reglas.positions[id].physical || '';
     cargarGeometriaFlota(p.flota);
     paso('Dibujando las aeronaves…', 14);
     await respirar();
@@ -1324,7 +1405,7 @@ async function arrancar(p) {
     await respirar();
     iniciarLienzo($('lienzo'), p.geo, p.esquema);
     iniciarFondo($('fondoCapa'));
-    conectarGestos($('lienzo'), tocarPosicion);
+    conectarGestos($('lienzo'), tocarMapa);
     window.addEventListener('resize', () => { ajustarTamano(); if (window.__fondoCam)
         window.__fondoCam(); });
     encuadrar(0, 0, MUNDO.w, MUNDO.h, 20, 0);
@@ -1393,6 +1474,79 @@ function tocarPosicion(psn) {
         EST.seleccion.add(psn);
     }
     tras();
+}
+/* ---------- la E15 ----------
+   Es un solo puesto con cinco variantes, y en el mapa se dibuja una sola.  Tocarla abre
+   un selector con las cinco; las restricciones se muestran para la que se elija. */
+/** Límites físicos de cada posición, tal como vienen en las reglas («Max Span: 70 m»). */
+const FISICO = {};
+/** «Max Span: 70 m, Max lenght: 30 m» → «envergadura hasta 70 m, largo hasta 30 m». */
+function fisicoEnEspanol(t) {
+    if (!t || t === 'N/A')
+        return '';
+    return t.split(',').map((parte) => {
+        const m = parte.trim().match(/^(max|min)\s*(span|leng?ht?|length)\s*:\s*(.+)$/i);
+        if (!m)
+            return parte.trim();
+        const que = /span/i.test(m[2]) ? 'envergadura' : 'largo';
+        const valor = m[3].replace(/(\d)\s*m$/i, '$1 m');
+        return que + (m[1].toLowerCase() === 'max' ? ' hasta ' : ' de más de ') + valor;
+    }).join(', ');
+}
+/** ¿Hay alguna regla entre estas dos posiciones, en cualquier sentido? */
+function seEstorban(a, b) {
+    for (const q of quienAfectaA(a))
+        if (q.origen === b)
+            return true;
+    for (const q of quienAfectaA(b))
+        if (q.origen === a)
+            return true;
+    return false;
+}
+/** Las otras variantes de la E15 cuando la elegida es una de ellas. */
+const hermanasE15 = (p) => (E15IDX.includes(p) ? E15IDX.filter((q) => q !== p) : []);
+function abrirE15() {
+    abrir('menu', false);
+    const lista = $('e15Lista');
+    lista.replaceChildren();
+    const c = hayAvion() ? (EST.modelo ? RED.catDeModelo.get(EST.modelo) ?? -1 : EST.cat) : -1;
+    const nom = EST.modelo ? 'el ' + EST.modelo : 'un avión tamaño ' + CATS[EST.cat];
+    for (const p of E15IDX) {
+        const id = RED.ids[p];
+        const rango = RED.min[p] === RED.max[p] ? 'solo tamaño ' + CATS[RED.max[p]]
+            : 'tamaño ' + CATS[RED.min[p]] + ' a ' + CATS[RED.max[p]];
+        const fis = fisicoEnEspanol(FISICO[id]);
+        let nota = '';
+        if (EST.seleccion.has(p))
+            nota = 'elegida · toca para quitarla';
+        else if (c >= 0)
+            nota = cabe(p, c) ? '✓ ' + nom + ' cabe aquí' : '✕ ' + nom + ' no cabe aquí';
+        const b = document.createElement('button');
+        b.className = 'avionItem e15Item' + (EST.seleccion.has(p) ? ' on' : '') + (c >= 0 && !cabe(p, c) ? ' noCabe' : '');
+        b.innerHTML = `<b>${esc(id)}</b><span>${esc(rango + (fis ? ' · ' + fis : ''))}</span>` +
+            (nota ? `<small>${esc(nota)}</small>` : '');
+        b.onclick = () => { abrir('e15', false); tocarPosicion(p); };
+        lista.append(b);
+    }
+    /* las que no se estorban entre sí se pueden ocupar a la vez */
+    const juntas = [];
+    for (let i = 0; i < E15IDX.length; i++)
+        for (let j = i + 1; j < E15IDX.length; j++)
+            if (!seEstorban(E15IDX[i], E15IDX[j]))
+                juntas.push(RED.ids[E15IDX[i]] + ' y ' + RED.ids[E15IDX[j]]);
+    txt('e15Nota', 'Es un solo puesto: al ocupar una variante, las demás no se pueden usar' +
+        (juntas.length ? ', salvo ' + juntas.join(', ') + ', que se pueden ocupar a la vez.' : '.'));
+    abrir('e15', true);
+}
+/** Lo que pasa al tocar el mapa: la E15 pregunta primero cuál de sus variantes. */
+function tocarMapa(psn) {
+    if (!oculto('e15'))
+        abrir('e15', false);
+    if (E15IDX.includes(psn)) {
+        abrirE15();
+        return;
+    }
+    tocarPosicion(psn);
 }
 function tras() {
     recalcular();
@@ -1464,9 +1618,28 @@ function pintarHoja() {
     else {
         ficha.hidden = true;
     }
+    /* las otras variantes de la E15 elegida son el mismo puesto: se dicen en una línea aparte */
+    const hermanas = new Set();
+    for (const p of elegidas)
+        for (const q of hermanasE15(p))
+            if (!EST.seleccion.has(q))
+                hermanas.add(q);
     let cerradas = 0, limitadas = 0;
-    for (const [, a] of AFECTADAS)
-        esCierre(a.efecto) ? cerradas++ : limitadas++;
+    for (const [psn, a] of AFECTADAS)
+        if (!hermanas.has(psn))
+            esCierre(a.efecto) ? cerradas++ : limitadas++;
+    if (hermanas.size) {
+        const sinUso = [...hermanas].filter((q) => AFECTADAS.has(q)).map((q) => RED.ids[q]);
+        const libres = [...hermanas].filter((q) => !AFECTADAS.has(q)).map((q) => RED.ids[q]);
+        const y = (l) => l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0];
+        const partes = [];
+        if (sinUso.length)
+            partes.push('En el mismo puesto quedan sin uso ' + y(sinUso));
+        if (libres.length)
+            partes.push((libres.length === 1 ? 'La ' + libres[0] + ' sí se puede ocupar' : y(libres) + ' sí se pueden ocupar') + ' a la vez');
+        ficha.textContent = (ficha.hidden ? '' : ficha.textContent + ' · ') + partes.join('. ') + '.';
+        ficha.hidden = false;
+    }
     const cual = elegidas.length === 1 ? 'la ' + RED.ids[elegidas[0]] : 'estas ' + elegidas.length;
     const conAvion = hayAvion() ? ' con ' + (EST.modelo ? 'el ' + EST.modelo : 'un avión tamaño ' + CATS[EST.cat]) : '';
     txt('hojaResumen', cerradas || limitadas
@@ -1480,13 +1653,15 @@ function pintarHoja() {
     const filas = [...AFECTADAS.entries()].sort((a, b) => (a[1].efecto === 1 /* Efecto.Cerrada */ ? 0 : 1) - (b[1].efecto === 1 /* Efecto.Cerrada */ ? 0 : 1) ||
         RED.rank[a[0]] - RED.rank[b[0]]);
     for (const [psn, a] of filas)
-        lista.append(fila(a.origen, psn, a.efecto, a.maxCat, a.regla, false));
+        if (!hermanas.has(psn))
+            lista.append(fila(a.origen, psn, a.efecto, a.maxCat, a.regla, false));
     /* la pregunta al revés */
     const inv = $('hojaInverso');
     inv.replaceChildren();
     if (elegidas.length === 1) {
         const yo = RED.ids[elegidas[0]];
-        const quien = quienAfectaA(elegidas[0]);
+        const hs = hermanasE15(elegidas[0]);
+        const quien = quienAfectaA(elegidas[0]).filter((q) => !hs.includes(q.origen));
         txt('hojaInversoTitulo', quien.length
             ? 'Y al revés: la ' + yo + ' se ve afectada si ocupan ' + quien.length +
                 (quien.length === 1 ? ' posición' : ' posiciones')
@@ -1578,6 +1753,9 @@ function conectarInterfaz() {
     $('miAvion').onclick = () => { abrir('menu', false); abrir('avion', true); pintarAvion(); };
     $('miLimpiar').onclick = () => { abrir('menu', false); limpiarSeleccion(); };
     $('hojaCerrar').onclick = limpiarSeleccion;
+    $('e15Cerrar').onclick = () => abrir('e15', false);
+    $('e15').onclick = (e) => { if (e.target === $('e15'))
+        abrir('e15', false); };
     $('btnVista').onclick = () => {
         EST.vista = EST.vista === 'real' ? 'esquema' : 'real';
         $('btnVista').textContent = EST.vista === 'real' ? '🛰' : '▦';
@@ -1645,6 +1823,11 @@ function conectarInterfaz() {
     const buscar = $('buscar');
     const ir = () => {
         const q = buscar.value.trim().toUpperCase();
+        if (q === 'E15' && E15IDX.length > 1) {
+            irA(PX[E15IDX[0]], PY[E15IDX[0]], Math.max(CAM.k, 1.2), 450);
+            abrirE15();
+            return;
+        }
         const p = RED.indice.get(q);
         if (p === undefined)
             return;

@@ -237,6 +237,13 @@ button{font:inherit;color:inherit}
   .chips button,.avionItem{background:#111827}
   .chips button.on{background:#38bdf8;color:#0b1120;border-color:#38bdf8}
 }
+
+/* ---------- selector de la E15 ---------- */
+.e15Cabeza{display:flex;align-items:center;justify-content:space-between;font-size:16px}
+.e15Lista{display:grid;gap:6px}
+.e15Item{padding:11px 12px}
+.e15Item span{font-size:13px}
+.e15Item.noCabe{opacity:.55}
 </style>
 </head>
 <body>
@@ -311,6 +318,14 @@ button{font:inherit;color:inherit}
     <div id="avionLista" class="avionLista"></div>
   </div>
 </section>
+
+<nav id="e15" class="menu" hidden>
+  <div class="menuCaja">
+    <div class="e15Cabeza"><b>Cuál E15</b><button id="e15Cerrar" class="icono" aria-label="Cerrar">✕</button></div>
+    <p id="e15Nota" class="estado"></p>
+    <div id="e15Lista" class="e15Lista"></div>
+  </div>
+</nav>
 
 <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
 

@@ -229,3 +229,10 @@ button{font:inherit;color:inherit}
   .chips button,.avionItem{background:#111827}
   .chips button.on{background:#38bdf8;color:#0b1120;border-color:#38bdf8}
 }
+
+/* ---------- selector de la E15 ---------- */
+.e15Cabeza{display:flex;align-items:center;justify-content:space-between;font-size:16px}
+.e15Lista{display:grid;gap:6px}
+.e15Item{padding:11px 12px}
+.e15Item span{font-size:13px}
+.e15Item.noCabe{opacity:.55}

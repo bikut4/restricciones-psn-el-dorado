@@ -65,9 +65,16 @@ with sync_playwright() as p:
         pg.evaluate("elegirAvion(null,-1)")
         # la pregunta inversa
         inverso = pg.evaluate("quienAfectaA(RED.indice.get('38')).length")
-        ok = (n == 137 and afecta == 3 and 0 < caben744 < 60 and cabenC > 80 and inverso > 0 and not errs)
-        print(('OK  ' if ok else 'FALLA') + '  %-11s %s · cierra=%d · la cierran=%d · cabe el 744 en %d · cat C en %d %s' % (
-            nombre, listo, afecta, inverso, caben744, cabenC, ('errores:' + str(errs[:2]) if errs else '')))
+        # la E15: tocarla abre el selector de sus cinco variantes y no elige nada todavía
+        pg.evaluate("EST.seleccion.clear();recalcular();tocarMapa(RED.indice.get('E15'))")
+        e15 = pg.evaluate("[!document.getElementById('e15').hidden, document.querySelectorAll('#e15Lista button').length, EST.seleccion.size]")
+        pg.evaluate("document.querySelector('#e15Lista button:nth-child(2)').click()")
+        e15 += [pg.evaluate("[...EST.seleccion].map(p=>RED.ids[p]).join()")]
+        pg.evaluate("limpiarSeleccion()")
+        e15ok = e15 == [True, 5, 0, 'E15A']
+        ok = (e15ok and n == 137 and afecta == 3 and 0 < caben744 < 60 and cabenC > 80 and inverso > 0 and not errs)
+        print(('OK  ' if ok else 'FALLA') + '  %-11s %s · cierra=%d · la cierran=%d · cabe el 744 en %d · cat C en %d · E15 %s %s' % (
+            nombre, listo, afecta, inverso, caben744, cabenC, 'bien' if e15ok else 'mal ' + str(e15), ('errores:' + str(errs[:2]) if errs else '')))
         if not ok: fallos.append(nombre)
         if SHOT:
             pg.evaluate("elegirAvion('744',-1);irA(PX[RED.indice.get('38')],PY[RED.indice.get('38')],0.5,0)")
