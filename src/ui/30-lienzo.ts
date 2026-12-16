@@ -22,7 +22,6 @@ const COLOR = {
   fondo: '#eef2f6',
   plataforma: '#b6c2d1', plataformaRem: '#c4b5fd', plataformaCarga: '#c8b79a',
   pista: '#475569', pistaEje: '#f8fafc',
-  calle: '#94a3b8', calleEje: '#facc15',
   edificio: '#cbd5e1', edificioBorde: '#94a3b8',
   avion: '#2563eb', avionRemoto: '#7c3aed', avionCerrado: '#dc2626',
   avionElegido: '#16a34a', avionLimitado: '#f59e0b', cabe: '#16a34a',
@@ -162,7 +161,6 @@ function pintar(): void {
     if (EST.capas.plataformas) dibujarPlataformas(v);
     if (EST.capas.edificios) dibujarEdificios(v);
     if (EST.capas.pistas) dibujarPistas(v);
-    if (EST.capas.calles) dibujarCalles(v);
   } else {
     dibujarZonas(v);
   }
@@ -197,26 +195,6 @@ function dibujarPistas(v: Vista): void {
     ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]);
     ctx.strokeStyle = COLOR.pistaEje; ctx.lineWidth = 3 / CAM.k * 1.2;
     ctx.setLineDash([60, 50]); ctx.stroke(); ctx.setLineDash([]);
-  }
-  ctx.globalAlpha = 1;
-}
-
-function dibujarCalles(v: Vista): void {
-  ctx.globalAlpha = EST.capas.fondo ? 0.62 : 1;
-  for (const t of GEO.taxi) {
-    const pts = t.pts;
-    if (!pts || pts.length < 2) continue;
-    let dentro = false;
-    for (const q of pts) if (q[0] >= v.x0 - 200 && q[0] <= v.x1 + 200 && q[1] >= v.y0 - 200 && q[1] <= v.y1 + 200) { dentro = true; break; }
-    if (!dentro) continue;
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-    ctx.strokeStyle = COLOR.calle; ctx.lineWidth = (t.w || 23) * UPM; ctx.stroke();
-    if (CAM.k > 0.25) {
-      ctx.strokeStyle = COLOR.calleEje; ctx.lineWidth = 3 / CAM.k;
-      ctx.setLineDash([22, 16]); ctx.stroke(); ctx.setLineDash([]);
-    }
   }
   ctx.globalAlpha = 1;
 }

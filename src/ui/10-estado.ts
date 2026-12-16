@@ -31,7 +31,7 @@ const EST = {
   cat: -1,
   vista: 'real' as 'real' | 'esquema',
   tamano: 'cat' as 'cat' | 'real',
-  capas: { plataformas: true, pistas: true, calles: true, edificios: true, rotulos: true, fondo: false },
+  capas: { plataformas: true, pistas: true, edificios: true, rotulos: true, fondo: false },
   /** Atenuar las posiciones donde el avión elegido no cabe. */
   atenuarNoCaben: true,
   /** De a una por defecto; con esto encendido se pueden elegir varias a la vez. */

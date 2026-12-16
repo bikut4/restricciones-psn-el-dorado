@@ -1,5 +1,5 @@
 /* Guarda la aplicación y la foto satelital para abrir sin internet. */
-const CACHE='restricciones-v1797390275504';
+const CACHE='restricciones-v1797390309997';
 const SAT='restricciones-satelite';
 const ARCHIVOS=['./','./index.html','./app.js','./manifest.webmanifest','./icono.svg',
 './datos/reglas.json','./datos/geo_mapa.json','./datos/esquema.json','./datos/flota.json'];
