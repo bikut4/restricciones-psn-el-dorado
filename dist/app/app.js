@@ -1420,7 +1420,7 @@ function motivoBloqueo(psn) {
         return 'La ' + yo + ' está restringida: con la ' + otra + ' en uso no se puede sacar ni meter el avión.';
     if (a.efecto === 2 /* Efecto.Limitada */ && a.maxCat < 4 && hayAvion() && EST.cat > a.maxCat)
         return 'La ' + yo + ' está restringida: con la ' + otra + ' en uso solo admite hasta tamaño ' + CATS[a.maxCat] +
-            ', y ' + (EST.modelo ? 'el ' + EST.modelo + ' es' : 'buscas') + ' tamaño ' + CATS[EST.cat] + '.';
+            ', y ' + (EST.modelo ? 'el ' + nomModelo(EST.modelo) + ' es' : 'buscas') + ' tamaño ' + CATS[EST.cat] + '.';
     return null;
 }
 function tocarPosicion(psn) {
@@ -1477,7 +1477,7 @@ function abrirE15() {
     const lista = $('e15Lista');
     lista.replaceChildren();
     const c = hayAvion() ? (EST.modelo ? RED.catDeModelo.get(EST.modelo) ?? -1 : EST.cat) : -1;
-    const nom = EST.modelo ? 'el ' + EST.modelo : 'un avión tamaño ' + CATS[EST.cat];
+    const nom = EST.modelo ? 'el ' + nomModelo(EST.modelo) : 'un avión tamaño ' + CATS[EST.cat];
     for (const p of E15IDX) {
         const id = RED.ids[p];
         const rango = RED.min[p] === RED.max[p] ? 'solo tamaño ' + CATS[RED.max[p]]
@@ -1578,7 +1578,7 @@ function pintarHoja() {
         if (RED.puerta[p] && RED.tipo[p] === 0)
             partes.push('puerta ' + RED.puerta[p]);
         if (hayAvion()) {
-            const nom = EST.modelo ? 'el ' + EST.modelo : 'un avión tamaño ' + CATS[EST.cat];
+            const nom = EST.modelo ? 'el ' + nomModelo(EST.modelo) : 'un avión tamaño ' + CATS[EST.cat];
             partes.push(CABEN.has(p) ? '✓ ' + nom + ' cabe aquí' : '✕ ' + nom + ' no cabe aquí');
         }
         ficha.textContent = partes.join(' · ');
@@ -1609,7 +1609,7 @@ function pintarHoja() {
         return partes.join('; ') + '.';
     };
     const cual = elegidas.length === 1 ? 'la ' + RED.ids[elegidas[0]] : 'estas ' + elegidas.length;
-    const conAvion = hayAvion() ? ' con ' + (EST.modelo ? 'el ' + EST.modelo : 'un avión tamaño ' + CATS[EST.cat]) : '';
+    const conAvion = hayAvion() ? ' con ' + (EST.modelo ? 'el ' + nomModelo(EST.modelo) : 'un avión tamaño ' + CATS[EST.cat]) : '';
     txt('hojaResumen', cerradas || limitadas
         ? 'Si ocupas ' + cual + conAvion + ': ' +
             (cerradas ? cerradas + (cerradas === 1 ? ' posición no se puede usar' : ' posiciones no se pueden usar') : '') +
@@ -1670,28 +1670,57 @@ function fila(desde, hacia, efecto, maxCat, regla, inverso) {
     return b;
 }
 /* ---------- avión elegido ---------- */
+/* Los que más se ven en El Dorado, en ese orden: la familia A320 y los 737 de pasajeros,
+   los 787, el ATR, y los de largo alcance y carga que operan a diario. */
+const COMUNES = ['320', '32N', '319', '321', '32Q', '73H', '7M8', '7M9', '788', '789', 'AT7',
+    '76Y', '33X', '332', '333', '359', '77W', '77F', '74Y', '74N', 'E90'];
+/** Nombre corriente del modelo, para que se reconozca sin saberse el código. */
+const NOMBRE_MODELO = {
+    '320': 'A320', '32N': 'A320neo', '319': 'A319', '321': 'A321', '32Q': 'A321neo',
+    '73H': '737-800', '7M8': '737 MAX 8', '7M9': '737 MAX 9', '788': '787-8', '789': '787-9',
+    'AT7': 'ATR 72', '76Y': '767-300F', '33X': 'A330-200F', '332': 'A330-200', '333': 'A330-300',
+    '359': 'A350-900', '77W': '777-300ER', '77F': '777F', '74Y': '747-400F', '74N': '747-8F', 'E90': 'E190',
+};
+const nomModelo = (m) => NOMBRE_MODELO[m] || m;
+/** Primero los comunes; después todos los demás, por categoría y código. */
 function listaModelos() {
-    return [...RED.catDeModelo.keys()].sort((a, b) => (RED.catDeModelo.get(a) - RED.catDeModelo.get(b)) || a.localeCompare(b));
+    const hay = new Set(RED.catDeModelo.keys());
+    const comunes = COMUNES.filter((m) => hay.has(m));
+    const resto = [...hay].filter((m) => !comunes.includes(m)).sort((a, b) => (RED.catDeModelo.get(a) - RED.catDeModelo.get(b)) || a.localeCompare(b));
+    return { comunes, resto };
 }
 function pintarAvion() {
     const cont = $('avionLista');
     cont.replaceChildren();
     const filtro = $('avionBuscar').value.trim().toUpperCase();
-    for (const m of listaModelos()) {
-        if (filtro && !m.includes(filtro))
-            continue;
-        const b = document.createElement('button');
-        b.className = 'avionItem' + (EST.modelo === m ? ' on' : '');
-        const c = RED.catDeModelo.get(m);
-        b.innerHTML = `<b>${esc(m)}</b><small>cat. ${CATS[c]} · ${FLOTA.enverg[m] || FLOTA.acft[m]?.b || '?'} m</small>`;
-        b.onclick = () => { elegirAvion(m, -1); };
-        cont.append(b);
-    }
+    const pasa = (m) => !filtro || m.includes(filtro) ||
+        (NOMBRE_MODELO[m] || '').toUpperCase().replace(/[\s-]/g, '').includes(filtro.replace(/[\s-]/g, ''));
+    const { comunes, resto } = listaModelos();
+    const grupo = (titulo, lista) => {
+        const vis = lista.filter(pasa);
+        if (!vis.length)
+            return;
+        const t = document.createElement('div');
+        t.className = 'menuTitulo avionGrupo';
+        t.textContent = titulo;
+        cont.append(t);
+        for (const m of vis) {
+            const b = document.createElement('button');
+            b.className = 'avionItem' + (EST.modelo === m ? ' on' : '');
+            const c = RED.catDeModelo.get(m);
+            const nom = NOMBRE_MODELO[m];
+            b.innerHTML = `<b>${esc(nom ? nom : m)}</b><small>${nom ? esc(m) + ' · ' : ''}cat. ${CATS[c]} · ${FLOTA.enverg[m] || FLOTA.acft[m]?.b || '?'} m</small>`;
+            b.onclick = () => { elegirAvion(m, -1); };
+            cont.append(b);
+        }
+    };
+    grupo('Los más comunes en El Dorado', comunes);
+    grupo(comunes.some(pasa) ? 'Todos los demás' : 'Por tipo', resto);
     for (const b of Array.from(document.querySelectorAll('#catChips button')))
         b.classList.toggle('on', !EST.modelo && EST.cat === CATS.indexOf(b.dataset.cat));
     const n = CABEN.size;
     txt('avionResumen', hayAvion()
-        ? (EST.modelo ? 'El ' + EST.modelo : 'Categoría ' + CATS[EST.cat]) + ' cabe en ' + n + ' de ' + RED.n + ' posiciones'
+        ? (EST.modelo ? 'El ' + nomModelo(EST.modelo) : 'Categoría ' + CATS[EST.cat]) + ' cabe en ' + n + ' de ' + RED.n + ' posiciones'
         : 'Elige un avión para ver dónde cabe');
     $('btnAvion').classList.toggle('on', hayAvion());
 }

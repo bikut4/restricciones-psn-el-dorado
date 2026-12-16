@@ -236,3 +236,4 @@ button{font:inherit;color:inherit}
 .e15Item{padding:11px 12px}
 .e15Item span{font-size:13px}
 .e15Item.noCabe{opacity:.55}
+.avionGrupo{grid-column:1/-1}
