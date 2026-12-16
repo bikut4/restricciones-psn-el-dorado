@@ -104,6 +104,8 @@ with sync_playwright() as p:
     cdp = c.new_cdp_session(pg)
     pg.goto('file://' + R + 'dist/index.html')
     pg.wait_for_function("document.getElementById('carga').hidden===true", timeout=120000)
+    pg.evaluate("if(EST.vista!=='real')document.getElementById('btnVista').click()")
+    pg.wait_for_timeout(400)
     pg.evaluate("CAM.k=1.2;CAM.cx=MUNDO.w*0.5;CAM.cy=MUNDO.h*0.45;marcarSucio();if(window.__fondoCam)window.__fondoCam()")
     pg.wait_for_timeout(900)
     cdp.send('Emulation.setCPUThrottlingRate', {'rate': CPU})

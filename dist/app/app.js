@@ -317,7 +317,8 @@ const EST = {
     modelo: null,
     /** Categoría elegida, si no hay modelo. */
     cat: -1,
-    vista: 'real',
+    /* abre en el esquema; el mapa real se pide con el botón de la barra */
+    vista: 'esquema',
     tamano: 'cat',
     capas: { plataformas: true, pistas: true, edificios: true, rotulos: true, fondo: false },
     /** Atenuar las posiciones donde el avión elegido no cabe. */
