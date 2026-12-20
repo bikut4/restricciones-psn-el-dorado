@@ -18,6 +18,9 @@ aplicación. Esta es solo el consultor de restricciones, y por eso abre en un se
 - Por defecto se elige **una posición a la vez**. En el menú se puede prender *elegir varias*
   para ver el efecto combinado; ahí, si tocas una que las elegidas ya restringen, no se suma y
   sale un aviso diciendo cuál la restringe.
+- **Todas las restricciones explicadas** en español corriente, con buscador, y un **editor** para
+  crearlas, cambiarlas o borrarlas. Los cambios se guardan en el equipo; se exportan como
+  `reglas.json` para reemplazar `datos/reglas.json` y que queden para todos.
 - Se instala en el celular y **funciona sin señal**.
 - **No pide nada a la red al abrir.** El mapa de vectores va dentro del archivo. La foto
   satelital está apagada y es opcional: se enciende en el menú, y ahí se puede bajar
@@ -45,7 +48,8 @@ src/ui/
   20-siluetas   cada tipo de avión, dibujado una vez como Path2D
   30-lienzo     el mapa: capas, cámara, capa fija, recorte de lo que no se ve
   40-gestos     arrastrar, pellizcar, rueda, toque
-  50-fondo      el satélite, en su propia capa, bajado completo al abrir
+  50-fondo      el satélite, en su propia capa, solo del área del aeropuerto
+  80-reglas     la lista de restricciones explicada y su editor
   90-app        la interfaz
 datos/        reglas, geometría del mapa real, esquema y siluetas
   fuente/     lo que exporta la aplicación original, antes de aplicarle lo guardado

@@ -43,6 +43,7 @@
   <div class="menuCaja">
     <button class="menuItem" id="miAvion">✈ Elegir avión y ver dónde cabe</button>
     <label class="menuChk"><input type="checkbox" id="chkMultiple"> Elegir varias posiciones a la vez</label>
+    <button class="menuItem" id="miReglas">📋 Ver y editar las restricciones</button>
     <button class="menuItem" id="miLimpiar">✕ Quitar la selección</button>
     <div class="menuTitulo">Qué mostrar</div>
     <div class="capas">
@@ -88,6 +89,50 @@
   </div>
 </nav>
 
+<section id="reglas" class="panel panelAncho" hidden>
+  <header><span class="tirador"></span><b>Restricciones</b><button id="cerrarReglas" class="icono" aria-label="Cerrar">✕</button></header>
+  <div class="cuerpo">
+    <div id="reglasHerramientas" class="reglasHerramientas">
+      <p class="estado"><span id="reglasCuenta"></span> · <span id="reglasCambios"></span></p>
+      <input id="reglasBuscar" class="campo" type="search" placeholder="Buscar por posición (38, E15A) o palabra" autocomplete="off" spellcheck="false">
+      <div class="reglasBotones">
+        <button id="reglasNueva" class="menuItem acentoBtn">＋ Nueva restricción</button>
+        <button id="reglasExportar" class="menuItem">⬇ Exportar reglas.json</button>
+        <button id="reglasImportar" class="menuItem">⬆ Importar reglas.json</button>
+        <button id="reglasRestaurar" class="menuItem" hidden>↺ Volver a las del archivo</button>
+      </div>
+      <input id="reglasArchivo" type="file" accept=".json,application/json" hidden>
+      <p class="estado">Los cambios se guardan en este equipo. Para que queden para todos, exporta el archivo y reemplaza con él datos/reglas.json.</p>
+    </div>
+    <div id="reglasLista" class="lista reglasLista"></div>
+    <div id="reglasEditor" class="editor" hidden>
+      <h3 id="editorTitulo" class="editorTitulo"></h3>
+      <div class="edDos">
+        <label>Cuando se ocupa<select id="edOrigen" class="campo"></select></label>
+        <label>Queda afectada<select id="edAfectada" class="campo"></select></label>
+      </div>
+      <div class="menuTitulo">Con qué avión en la que se ocupa</div>
+      <label class="menuChk"><input type="radio" name="edCond" id="edCualquiera"> Con cualquier avión</label>
+      <label class="menuChk"><input type="radio" name="edCond" id="edAlgunos"> Solo con ciertos tamaños o grupos</label>
+      <div id="edChipsCaja">
+        <div id="edChips" class="chipsChk"></div>
+        <label class="menuChk"><input type="checkbox" id="edRemoto"> Solo en operación remota</label>
+      </div>
+      <div class="menuTitulo">Qué le pasa a la afectada</div>
+      <select id="edEfecto" class="campo"></select>
+      <div id="edMaxCaja"><select id="edMax" class="campo"></select></div>
+      <label id="edTextoCaja"><span id="edTextoEtiqueta"></span><input id="edTexto" class="campo" type="text" autocomplete="off"></label>
+      <div class="menuTitulo">Así se va a leer</div>
+      <p id="edVista" class="edVista"></p>
+      <div class="reglasBotones">
+        <button id="edGuardar" class="menuItem acentoBtn">Guardar</button>
+        <button id="edCancelar" class="menuItem">Cancelar</button>
+        <button id="edBorrar" class="menuItem peligroBtn">Borrar</button>
+      </div>
+    </div>
+  </div>
+</section>
+
 <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
 
 <section id="hoja" class="hoja" hidden>
@@ -102,6 +147,7 @@
   <div id="hojaLista" class="lista"></div>
   <h3 id="hojaInversoTitulo" class="subtitulo"></h3>
   <div id="hojaInverso" class="lista"></div>
+  <button id="hojaReglas" class="menuItem hojaReglas">📋 Ver y editar estas restricciones</button>
 </section>
 
 <script>/*@datos@*/</script>

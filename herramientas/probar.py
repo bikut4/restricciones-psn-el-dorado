@@ -72,6 +72,13 @@ with sync_playwright() as p:
         e15 += [pg.evaluate("[...EST.seleccion].map(p=>RED.ids[p]).join()")]
         pg.evaluate("limpiarSeleccion()")
         e15ok = e15 == [True, 5, 0, 'E15A']
+        # el editor de restricciones: una regla nueva cambia lo que cierra la 38, y se puede quitar
+        reglas = pg.evaluate("""(()=>{const a=RED.m;REGLAS.push({source:'38',target:'45',condition:'Any',effect:'X'});aplicarReglas();
+          EST.seleccion.clear();EST.seleccion.add(RED.indice.get('38'));afectadasFirma='';recalcular();const c=AFECTADAS.size;
+          REGLAS.pop();aplicarReglas();EST.seleccion.clear();recalcular();
+          return [a,c,RED.m,describirRegla({source:'38',target:'37',condition:'Any',effect:'X'})]})()""")
+        reglasok = reglas[:3] == [150, 4, 150] and reglas[3].startswith('Mientras la 38')
+        e15ok = e15ok and reglasok
         ok = (e15ok and n == 137 and afecta == 3 and 0 < caben744 < 60 and cabenC > 80 and inverso > 0 and not errs)
         print(('OK  ' if ok else 'FALLA') + '  %-11s %s · cierra=%d · la cierran=%d · cabe el 744 en %d · cat C en %d · E15 %s %s' % (
             nombre, listo, afecta, inverso, caben744, cabenC, 'bien' if e15ok else 'mal ' + str(e15), ('errores:' + str(errs[:2]) if errs else '')))

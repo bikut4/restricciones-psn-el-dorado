@@ -20,6 +20,7 @@
     "src/ui/30-lienzo.ts",
     "src/ui/40-gestos.ts",
     "src/ui/50-fondo.ts",
+    "src/ui/80-reglas.ts",
     "src/ui/90-app.ts"
   ]
 }

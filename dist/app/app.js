@@ -1343,6 +1343,418 @@ async function precargarTeselas(avisar, cancelado, zMin = Z_MIN, zMax = Z_MAX) {
 }
 
 "use strict";
+/* Interfaz · las restricciones: verlas todas explicadas, y editarlas.
+
+   Las reglas vienen en el archivo; las que el usuario cambia se guardan en este equipo
+   (almacenamiento local del navegador) y se pueden exportar a un reglas.json para
+   ponerlo en datos/ y que queden para todos.  Cada cambio vuelve a compilar la red:
+   son 150 reglas, se compila en menos de un milisegundo. */
+const CLAVE_REGLAS = 'restricciones-psn.reglas.v1';
+/** Los datos crudos con los que arrancó la aplicación: posiciones, modelos y reglas originales. */
+let DATOS_BASE;
+/** Las reglas con las que se trabaja ahora (las originales, o las editadas). */
+let REGLAS = [];
+const claveRegla = (r) => [r.source, r.target, r.condition.trim(), r.effect.trim()].join('|');
+const copiaReglas = (l) => l.map((r) => ({ source: r.source, target: r.target, condition: r.condition, effect: r.effect }));
+/** Lee las reglas guardadas en el equipo, si las hay, y devuelve los datos para compilar. */
+function iniciarReglas(d) {
+    DATOS_BASE = d;
+    REGLAS = copiaReglas(d.rules);
+    try {
+        const g = localStorage.getItem(CLAVE_REGLAS);
+        if (g) {
+            const l = JSON.parse(g);
+            if (Array.isArray(l) && l.every(esReglaValida))
+                REGLAS = copiaReglas(l);
+        }
+    }
+    catch { /* sin almacenamiento (archivo abierto en modo privado): se usan las del archivo */ }
+    return datosActuales();
+}
+const datosActuales = () => ({ positions: DATOS_BASE.positions, models: DATOS_BASE.models, rules: REGLAS });
+function esReglaValida(r) {
+    const x = r;
+    return !!x && typeof x.source === 'string' && typeof x.target === 'string' &&
+        typeof x.condition === 'string' && typeof x.effect === 'string';
+}
+/** Cuántas reglas difieren de las del archivo: nuevas o cambiadas, y borradas. */
+function cambiosReglas() {
+    const base = new Map();
+    for (const r of DATOS_BASE.rules)
+        base.set(claveRegla(r), (base.get(claveRegla(r)) || 0) + 1);
+    const claves = new Set();
+    let nuevas = 0;
+    for (const r of REGLAS) {
+        const k = claveRegla(r);
+        const c = base.get(k) || 0;
+        if (c > 0)
+            base.set(k, c - 1);
+        else {
+            nuevas++;
+            claves.add(k);
+        }
+    }
+    let borradas = 0;
+    for (const c of base.values())
+        borradas += c;
+    return { nuevas, borradas, claves };
+}
+/** Guarda en el equipo y vuelve a compilar todo lo que depende de las reglas. */
+function aplicarReglas() {
+    const { nuevas, borradas } = cambiosReglas();
+    try {
+        if (!nuevas && !borradas)
+            localStorage.removeItem(CLAVE_REGLAS);
+        else
+            localStorage.setItem(CLAVE_REGLAS, JSON.stringify(REGLAS));
+    }
+    catch { /* sin almacenamiento: los cambios valen hasta cerrar la página */ }
+    compilarRed(datosActuales());
+    afectadasFirma = '';
+    recalcular();
+    pintarHoja();
+    marcarSucio();
+    txt('estado', RED.n + ' posiciones · ' + RED.m + ' reglas' + (nuevas || borradas ? ' (editadas)' : ''));
+}
+/* ---------- describir una regla en español corriente ---------- */
+const yLista = (l, conj = 'o') => l.length > 1 ? l.slice(0, -1).join(', ') + ' ' + conj + ' ' + l[l.length - 1] : l[0] || '';
+function describirCondicion(cond) {
+    const u = cond.toUpperCase().replace(/\s+/g, '');
+    if (!u || u === 'ANY')
+        return 'con cualquier avión';
+    if (u.startsWith('MAX') || u.startsWith('NO'))
+        return '(condición «' + cond + '», que la aplicación no tiene en cuenta)';
+    const remoto = u.includes('REMOTO');
+    const letras = [], grupos = [];
+    for (const t of u.replace(/REMOTO/g, '').split(',')) {
+        if (!t)
+            continue;
+        if (/^[BCDEF]$/.test(t))
+            letras.push(t);
+        else
+            grupos.push(t);
+    }
+    const partes = [];
+    if (letras.length)
+        partes.push('un avión tamaño ' + yLista(letras));
+    if (grupos.length)
+        partes.push('un avión del grupo ' + yLista(grupos));
+    return 'con ' + (partes.join(', o ') || 'cualquier avión') + (remoto ? ' (en remoto)' : '');
+}
+function describirEfecto(efe) {
+    const e = efe.trim(), E = e.toUpperCase();
+    if (E === 'X')
+        return 'no se puede usar';
+    if (E.startsWith('MOVE:'))
+        return 'tiene una restricción de movimiento: ' + e.slice(5).trim();
+    const mx = E.match(/^MAX\s*([B-F])/);
+    if (mx)
+        return 'solo admite hasta tamaño ' + mx[1];
+    const no = e.match(/^no\s*(.+)$/i);
+    if (no) {
+        const l = no[1].replace(/\s+/g, '').split(',').filter(Boolean)
+            .map((t) => (GRUPOS.includes(t.toUpperCase()) ? 'el grupo ' + t.toUpperCase() : 'el ' + nomModelo(t.toUpperCase())));
+        return 'no admite ' + yLista(l);
+    }
+    return 'queda con una condición: ' + e;
+}
+/** «Mientras la 38 esté ocupada con cualquier avión, la 37 no se puede usar.» */
+const describirRegla = (r) => 'Mientras la ' + r.source + ' esté ocupada ' + describirCondicion(r.condition) + ', la ' + r.target + ' ' + describirEfecto(r.effect) + '.';
+const esCierreTxt = (efe) => efe.trim().toUpperCase() === 'X';
+/* ---------- el panel ---------- */
+let editando = -2; /* −2 lista; −1 regla nueva; ≥0 índice en REGLAS */
+function abrirReglas(filtro = '') {
+    abrir('menu', false);
+    abrir('avion', false);
+    editando = -2;
+    $('reglasBuscar').value = filtro;
+    pintarReglas();
+    abrir('reglas', true);
+}
+function pintarReglas() {
+    const enLista = editando === -2;
+    $('reglasLista').hidden = !enLista;
+    $('reglasHerramientas').hidden = !enLista;
+    $('reglasEditor').hidden = enLista;
+    if (!enLista)
+        return;
+    const { nuevas, borradas, claves } = cambiosReglas();
+    txt('reglasCambios', nuevas || borradas
+        ? 'Editadas en este equipo: ' + nuevas + (nuevas === 1 ? ' nueva o cambiada' : ' nuevas o cambiadas') +
+            ', ' + borradas + (borradas === 1 ? ' borrada.' : ' borradas.')
+        : 'Son las reglas del archivo, sin cambios.');
+    $('reglasRestaurar').hidden = !(nuevas || borradas);
+    const filtro = $('reglasBuscar').value.trim().toUpperCase();
+    const cont = $('reglasLista');
+    cont.replaceChildren();
+    const orden = REGLAS.map((r, i) => i).sort((a, b) => {
+        const ra = REGLAS[a], rb = REGLAS[b];
+        return ra.source.localeCompare(rb.source, undefined, { numeric: true }) ||
+            ra.target.localeCompare(rb.target, undefined, { numeric: true });
+    });
+    let vistas = 0, grupo = '';
+    for (const i of orden) {
+        const r = REGLAS[i];
+        if (filtro && r.source.toUpperCase() !== filtro && r.target.toUpperCase() !== filtro &&
+            !describirRegla(r).toUpperCase().includes(filtro))
+            continue;
+        if (r.source !== grupo) {
+            grupo = r.source;
+            const t = document.createElement('div');
+            t.className = 'menuTitulo reglaGrupo';
+            t.textContent = 'Al ocupar la ' + r.source;
+            cont.append(t);
+        }
+        vistas++;
+        const b = document.createElement('button');
+        b.className = 'fila reglaFila ' + (esCierreTxt(r.effect) ? 'cerrada' : 'limitada') + (claves.has(claveRegla(r)) ? ' editada' : '');
+        b.innerHTML = `<b>${esc(r.source)} → ${esc(r.target)}</b><span>${esc(describirRegla(r))}</span>` +
+            `<small>${esc(r.condition)} · ${esc(r.effect)}${claves.has(claveRegla(r)) ? ' · editada aquí' : ''} · tocar para editar</small>`;
+        b.onclick = () => editarRegla(i);
+        cont.append(b);
+    }
+    txt('reglasCuenta', vistas === REGLAS.length ? REGLAS.length + ' restricciones'
+        : vistas + ' de ' + REGLAS.length + ' restricciones');
+}
+/* ---------- el editor ---------- */
+const TIPOS_EFECTO = [
+    ['X', 'No se puede usar'],
+    ['MAX', 'Solo admite hasta un tamaño'],
+    ['NO', 'No admite ciertos grupos o modelos'],
+    ['MOVE', 'Restricción de movimiento (salida o remolque)'],
+    ['TXT', 'Otra condición, escrita a mano'],
+];
+function opcionesPosiciones(sel, valor) {
+    sel.replaceChildren();
+    const ids = Object.keys(DATOS_BASE.positions).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    for (const id of ids) {
+        const o = document.createElement('option');
+        o.value = id;
+        o.textContent = id;
+        sel.append(o);
+    }
+    sel.value = valor || ids[0];
+}
+function chipsCondicion(cont, marcadas) {
+    cont.replaceChildren();
+    const fila = (titulo, lista) => {
+        const t = document.createElement('span');
+        t.className = 'chipsTitulo';
+        t.textContent = titulo;
+        cont.append(t);
+        for (const x of lista)
+            chip(x);
+    };
+    const chip = (t) => {
+        const l = document.createElement('label');
+        l.className = 'chipChk';
+        l.innerHTML = `<input type="checkbox" value="${esc(t)}"${marcadas.has(t) ? ' checked' : ''}><span>${esc(t)}</span>`;
+        cont.append(l);
+    };
+    fila('Tamaño', [...CATS]);
+    /* el grupo B es lo mismo que el tamaño B: no se repite */
+    fila('Grupo', GRUPOS.filter((g) => !CATS.includes(g)));
+}
+function editarRegla(i) {
+    editando = i;
+    const r = i >= 0 ? REGLAS[i]
+        : { source: EST.seleccion.size ? RED.ids[[...EST.seleccion][0]] : '', target: '', condition: 'Any', effect: 'X' };
+    txt('editorTitulo', i >= 0 ? 'Cambiar la restricción ' + r.source + ' → ' + r.target : 'Nueva restricción');
+    opcionesPosiciones($('edOrigen'), r.source);
+    opcionesPosiciones($('edAfectada'), r.target);
+    const u = r.condition.toUpperCase().replace(/\s+/g, '');
+    const cualquiera = !u || u === 'ANY';
+    $('edCualquiera').checked = cualquiera;
+    $('edAlgunos').checked = !cualquiera;
+    $('edRemoto').checked = u.includes('REMOTO');
+    chipsCondicion($('edChips'), new Set(cualquiera ? [] : u.replace(/REMOTO/g, '').split(',').filter(Boolean)));
+    const e = r.effect.trim(), E = e.toUpperCase();
+    let tipo = 'TXT', extra = e;
+    if (E === 'X') {
+        tipo = 'X';
+        extra = '';
+    }
+    else if (E.startsWith('MOVE:')) {
+        tipo = 'MOVE';
+        extra = e.slice(5).trim();
+    }
+    else if (/^MAX\s*[B-F]/.test(E)) {
+        tipo = 'MAX';
+        extra = E.replace(/^MAX\s*/, '')[0];
+    }
+    else if (/^NO\s*/.test(E)) {
+        tipo = 'NO';
+        extra = e.replace(/^no\s*/i, '');
+    }
+    const selTipo = $('edEfecto');
+    selTipo.replaceChildren(...TIPOS_EFECTO.map(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; }));
+    selTipo.value = tipo;
+    const selMax = $('edMax');
+    selMax.replaceChildren(...CATS.map((c) => { const o = document.createElement('option'); o.value = c; o.textContent = 'Hasta tamaño ' + c; return o; }));
+    selMax.value = tipo === 'MAX' ? extra : 'C';
+    $('edTexto').value = tipo === 'MAX' || tipo === 'X' ? '' : extra;
+    $('edBorrar').hidden = i < 0;
+    pintarReglas();
+    vistaPreviaRegla();
+}
+/** Lo que el formulario dice ahora, como regla cruda; o un mensaje si falta algo. */
+function reglaDelFormulario() {
+    const source = $('edOrigen').value;
+    const target = $('edAfectada').value;
+    if (!source || !target)
+        return 'Elige las dos posiciones.';
+    if (source === target)
+        return 'La posición que se ocupa y la afectada tienen que ser distintas.';
+    let condition = 'Any';
+    if ($('edAlgunos').checked) {
+        const m = Array.from(document.querySelectorAll('#edChips input:checked')).map((x) => x.value);
+        if (!m.length)
+            return 'Marca al menos un tamaño o grupo, o elige «con cualquier avión».';
+        condition = m.join(',') + ($('edRemoto').checked ? ' remoto' : '');
+    }
+    const tipo = $('edEfecto').value;
+    const texto = $('edTexto').value.trim();
+    let effect = 'X';
+    if (tipo === 'MAX')
+        effect = 'max ' + $('edMax').value;
+    else if (tipo === 'NO') {
+        if (!texto)
+            return 'Escribe qué grupos o modelos no admite (por ejemplo C5, C6).';
+        effect = 'No ' + texto;
+    }
+    else if (tipo === 'MOVE') {
+        if (!texto)
+            return 'Describe la restricción de movimiento.';
+        effect = 'MOVE:' + texto;
+    }
+    else if (tipo === 'TXT') {
+        if (!texto)
+            return 'Escribe la condición.';
+        effect = texto;
+    }
+    return { source, target, condition, effect };
+}
+function vistaPreviaRegla() {
+    const tipo = $('edEfecto').value;
+    $('edMaxCaja').hidden = tipo !== 'MAX';
+    $('edTextoCaja').hidden = !(tipo === 'NO' || tipo === 'MOVE' || tipo === 'TXT');
+    txt('edTextoEtiqueta', tipo === 'NO' ? 'Grupos o modelos que no admite (separados por coma)'
+        : tipo === 'MOVE' ? 'Cómo queda el movimiento' : 'La condición');
+    $('edTexto').placeholder = tipo === 'NO' ? 'C5, C6' : tipo === 'MOVE' ? 'sale hacia la derecha pasando por G6' : '';
+    $('edChipsCaja').hidden = !$('edAlgunos').checked;
+    const r = reglaDelFormulario();
+    const p = $('edVista');
+    p.textContent = typeof r === 'string' ? r : describirRegla(r);
+    p.classList.toggle('falta', typeof r === 'string');
+}
+function guardarRegla() {
+    const r = reglaDelFormulario();
+    if (typeof r === 'string') {
+        avisar(r);
+        return;
+    }
+    const repetida = REGLAS.findIndex((x, i) => i !== editando && claveRegla(x) === claveRegla(r));
+    if (repetida >= 0) {
+        avisar('Esa restricción ya existe.');
+        return;
+    }
+    if (editando >= 0)
+        REGLAS[editando] = r;
+    else
+        REGLAS.push(r);
+    editando = -2;
+    aplicarReglas();
+    pintarReglas();
+    avisar('Restricción guardada: ' + describirRegla(r));
+}
+function borrarRegla() {
+    if (editando < 0)
+        return;
+    const r = REGLAS[editando];
+    const b = $('edBorrar');
+    /* se pide un segundo toque en vez de un cuadro de confirmación del navegador */
+    if (b.dataset.seguro !== '1') {
+        b.dataset.seguro = '1';
+        b.textContent = 'Toca otra vez para borrarla';
+        setTimeout(() => { b.dataset.seguro = ''; b.textContent = 'Borrar'; }, 3000);
+        return;
+    }
+    b.dataset.seguro = '';
+    b.textContent = 'Borrar';
+    REGLAS.splice(editando, 1);
+    editando = -2;
+    aplicarReglas();
+    pintarReglas();
+    avisar('Restricción borrada: ' + r.source + ' → ' + r.target + '.');
+}
+function restaurarReglas() {
+    const b = $('reglasRestaurar');
+    if (b.dataset.seguro !== '1') {
+        b.dataset.seguro = '1';
+        b.textContent = 'Toca otra vez: se pierden los cambios';
+        setTimeout(() => { b.dataset.seguro = ''; b.textContent = '↺ Volver a las del archivo'; }, 3000);
+        return;
+    }
+    b.dataset.seguro = '';
+    b.textContent = '↺ Volver a las del archivo';
+    REGLAS = copiaReglas(DATOS_BASE.rules);
+    aplicarReglas();
+    pintarReglas();
+    avisar('Se volvió a las restricciones del archivo.');
+}
+/** Baja un reglas.json completo, listo para reemplazar datos/reglas.json. */
+function exportarReglas() {
+    const d = { positions: DATOS_BASE.positions, models: DATOS_BASE.models, rules: REGLAS };
+    const blob = new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'reglas.json';
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function importarReglas(archivo) {
+    archivo.text().then((t) => {
+        const j = JSON.parse(t);
+        const l = Array.isArray(j) ? j : j && j.rules;
+        if (!Array.isArray(l) || !l.every(esReglaValida))
+            throw new Error('formato');
+        const desconocidas = l.filter((r) => !DATOS_BASE.positions[r.source] || !DATOS_BASE.positions[r.target]).length;
+        REGLAS = copiaReglas(l);
+        aplicarReglas();
+        pintarReglas();
+        avisar('Se cargaron ' + l.length + ' restricciones' +
+            (desconocidas ? '; ' + desconocidas + ' nombran posiciones que no existen y no se aplican.' : '.'));
+    }).catch(() => avisar('Ese archivo no parece un reglas.json: no se cambió nada.'));
+}
+function conectarReglas() {
+    $('miReglas').onclick = () => abrirReglas();
+    $('hojaReglas').onclick = () => {
+        const e = [...EST.seleccion];
+        abrirReglas(e.length === 1 ? RED.ids[e[0]] : '');
+    };
+    $('cerrarReglas').onclick = () => abrir('reglas', false);
+    $('reglasBuscar').oninput = pintarReglas;
+    $('reglasNueva').onclick = () => editarRegla(-1);
+    $('reglasExportar').onclick = exportarReglas;
+    $('reglasImportar').onclick = () => $('reglasArchivo').click();
+    $('reglasArchivo').onchange = (e) => {
+        const f = e.target.files?.[0];
+        if (f)
+            importarReglas(f);
+        e.target.value = '';
+    };
+    $('reglasRestaurar').onclick = restaurarReglas;
+    $('edGuardar').onclick = guardarRegla;
+    $('edCancelar').onclick = () => { editando = -2; pintarReglas(); };
+    $('edBorrar').onclick = borrarRegla;
+    for (const id of ['edOrigen', 'edAfectada', 'edEfecto', 'edMax', 'edTexto', 'edCualquiera', 'edAlgunos', 'edRemoto'])
+        $(id).addEventListener('input', vistaPreviaRegla);
+    $('edChips').addEventListener('change', vistaPreviaRegla);
+}
+
+"use strict";
 /* Interfaz · el armado de la aplicación de restricciones. */
 const $ = (id) => document.getElementById(id);
 const oculto = (id) => $(id).hidden === true;
@@ -1363,7 +1775,7 @@ async function arrancar(p) {
     const t0 = performance.now();
     paso('Preparando las posiciones y las reglas…', 6);
     await respirar();
-    compilarRed(p.reglas);
+    compilarRed(iniciarReglas(p.reglas));
     for (const id in p.reglas.positions)
         FISICO[id] = p.reglas.positions[id].physical || '';
     cargarGeometriaFlota(p.flota);
@@ -1387,7 +1799,8 @@ async function arrancar(p) {
        satelital solo se baja si el usuario la enciende en el menú. */
     paso('Listo', 100);
     await respirar();
-    txt('estado', RED.n + ' posiciones · ' + RED.m + ' reglas · listo en ' +
+    const editadas = cambiosReglas();
+    txt('estado', RED.n + ' posiciones · ' + RED.m + ' reglas' + (editadas.nuevas || editadas.borradas ? ' (editadas)' : '') + ' · listo en ' +
         ((performance.now() - t0) / 1000).toFixed(1) + ' s');
     const capa = $('carga');
     capa.classList.add('listo');
@@ -1640,6 +2053,7 @@ function pintarHoja() {
     }
     else
         txt('hojaInversoTitulo', '');
+    txt('hojaReglas', elegidas.length === 1 ? '📋 Ver y editar las restricciones de la ' + RED.ids[elegidas[0]] : '📋 Ver y editar las restricciones');
 }
 /**
  * Una fila de la lista.  `desde` es la posición que causa la restricción y `hacia` la
@@ -1739,10 +2153,14 @@ function elegirAvion(modelo, cat) {
 /* ---------- interfaz ---------- */
 function abrir(id, si) {
     $(id).hidden = !si;
+    if (si && id === 'avion')
+        $('reglas').hidden = true;
+    if (si && id === 'reglas')
+        $('avion').hidden = true;
     const b = { menu: 'btnMenu', avion: 'btnAvion' }[id];
     if (b)
         $(b).classList.toggle('on', si && id !== 'avion' ? true : si && hayAvion() ? true : si);
-    document.body.classList.toggle('conPanel', !oculto('avion'));
+    document.body.classList.toggle('conPanel', !oculto('avion') || !oculto('reglas'));
 }
 function conectarInterfaz() {
     $('btnMenu').onclick = () => { abrir('menu', oculto('menu')); abrir('avion', false); };
@@ -1840,5 +2258,6 @@ function conectarInterfaz() {
     buscar.oninput = ir;
     buscar.onkeydown = (e) => { if (e.key === 'Enter')
         ir(); };
+    conectarReglas();
     pintarAvion();
 }

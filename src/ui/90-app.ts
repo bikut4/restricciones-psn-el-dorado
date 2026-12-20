@@ -26,7 +26,7 @@ async function arrancar(p: Paquete): Promise<void> {
   const t0 = performance.now();
   paso('Preparando las posiciones y las reglas…', 6);
   await respirar();
-  compilarRed(p.reglas);
+  compilarRed(iniciarReglas(p.reglas));
   for (const id in p.reglas.positions) FISICO[id] = p.reglas.positions[id].physical || '';
   cargarGeometriaFlota(p.flota);
 
@@ -49,7 +49,8 @@ async function arrancar(p: Paquete): Promise<void> {
      satelital solo se baja si el usuario la enciende en el menú. */
   paso('Listo', 100);
   await respirar();
-  txt('estado', RED.n + ' posiciones · ' + RED.m + ' reglas · listo en ' +
+  const editadas = cambiosReglas();
+  txt('estado', RED.n + ' posiciones · ' + RED.m + ' reglas' + (editadas.nuevas || editadas.borradas ? ' (editadas)' : '') + ' · listo en ' +
     ((performance.now() - t0) / 1000).toFixed(1) + ' s');
   const capa = $('carga');
   capa.classList.add('listo');
@@ -279,6 +280,7 @@ function pintarHoja(): void {
       : 'Al revés: ninguna otra posición afecta a la ' + yo);
     for (const q of quien) inv.append(fila(q.origen, elegidas[0], q.efecto, q.maxCat, q.regla, true));
   } else txt('hojaInversoTitulo', '');
+  txt('hojaReglas', elegidas.length === 1 ? '📋 Ver y editar las restricciones de la ' + RED.ids[elegidas[0]] : '📋 Ver y editar las restricciones');
 }
 
 /**
@@ -385,9 +387,11 @@ function elegirAvion(modelo: string | null, cat: number): void {
 
 function abrir(id: string, si: boolean): void {
   $(id).hidden = !si;
+  if (si && id === 'avion') $('reglas').hidden = true;
+  if (si && id === 'reglas') $('avion').hidden = true;
   const b = { menu: 'btnMenu', avion: 'btnAvion' }[id];
   if (b) $(b).classList.toggle('on', si && id !== 'avion' ? true : si && hayAvion() ? true : si);
-  document.body.classList.toggle('conPanel', !oculto('avion'));
+  document.body.classList.toggle('conPanel', !oculto('avion') || !oculto('reglas'));
 }
 
 function conectarInterfaz(): void {
@@ -482,5 +486,6 @@ function conectarInterfaz(): void {
   };
   buscar.oninput = ir;
   buscar.onkeydown = (e) => { if ((e as KeyboardEvent).key === 'Enter') ir(); };
+  conectarReglas();
   pintarAvion();
 }

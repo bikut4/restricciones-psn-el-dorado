@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 const R = new URL('..', import.meta.url).pathname;
 const leer = (p) => readFileSync(R + p, 'utf8');
 const ORDEN = ['nucleo/10-tipos', 'nucleo/20-red', 'ui/10-estado', 'ui/20-siluetas',
-  'ui/30-lienzo', 'ui/40-gestos', 'ui/50-fondo', 'ui/90-app'];
+  'ui/30-lienzo', 'ui/40-gestos', 'ui/50-fondo', 'ui/80-reglas', 'ui/90-app'];
 const DATOS = ['reglas', 'geo_mapa', 'esquema', 'flota'];
 
 console.log('compilando TypeScript…');
