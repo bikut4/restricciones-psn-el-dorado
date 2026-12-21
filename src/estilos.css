@@ -282,3 +282,9 @@ html.tema-oscuro .reglaFila.editada{background:#0c4a6e}
 :root .menuItem{border-radius:16px}
 :root .accion{border-radius:999px;background:var(--primary);color:var(--on-primary);box-shadow:0 6px 18px color-mix(in srgb,var(--primary) 32%,transparent)}
 :root .accion:hover{background:var(--primary-hover)}
+/* v96b: la leyenda usa los mismos colores del mapa, que salen de la paleta */
+:root .lc::before{background:var(--m-con,#2563eb);border-radius:50%}
+:root .lc[data-c=remota]::before{background:var(--m-rem,#7c3aed)}
+:root .lc[data-c=elegida]::before,:root .lc[data-c=cabe]::before{background:var(--m-ok,#16a34a)}
+:root .lc[data-c=cerrada]::before{background:var(--m-bad,#dc2626)}
+:root .lc[data-c=limitada]::before{background:var(--m-warn,#f59e0b)}
