@@ -30,7 +30,30 @@ const COLOR = {
   zona: '#f8fafc', zonaBorde: '#e2e8f0',
 };
 
+/** v96: los colores del mapa salen de la paleta elegida en el menú de inicio (variables que pone
+ *  ESTILO, src/estilo.js). Cada color conserva su papel: contacto, remota, cerrada, elegida, con límite. */
+function colorDeTema(): void {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (n: string, d: string): string => (cs.getPropertyValue(n).trim() || d);
+  const hx = (c: string): number[] => { let h = c.replace('#', ''); if (h.length === 3) h = h.replace(/./g, '$&$&');
+    const n = parseInt(h.slice(0, 6), 16); return isNaN(n) ? [128, 128, 128] : [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const mez = (a: string, b: string, t: number): string => { const x = hx(a), y = hx(b);
+    return 'rgb(' + x.map((q, i) => Math.round(q * t + y[i] * (1 - t))).join(',') + ')'; };
+  COLOR.fondo = v('--m-fondo', '#eef2f6');
+  COLOR.zona = v('--m-zona', '#f8fafc'); COLOR.zonaBorde = v('--m-zona-borde', '#e2e8f0');
+  COLOR.edificio = v('--m-edif', '#cbd5e1'); COLOR.edificioBorde = v('--m-edif-borde', '#94a3b8');
+  COLOR.avion = v('--m-con', '#2563eb'); COLOR.avionRemoto = v('--m-rem', '#7c3aed');
+  COLOR.avionCerrado = v('--m-bad', '#dc2626'); COLOR.avionLimitado = v('--m-warn', '#f59e0b');
+  COLOR.avionElegido = v('--m-ok', '#16a34a'); COLOR.cabe = COLOR.avionElegido;
+  COLOR.texto = v('--m-texto', '#0f172a'); COLOR.textoHalo = v('--m-halo', '#ffffff');
+  COLOR.plataforma = mez(v('--m-edif-borde', '#b6c2d1'), COLOR.fondo, 0.7);
+  COLOR.plataformaRem = mez(COLOR.avionRemoto, COLOR.fondo, 0.35);
+  COLOR.plataformaCarga = mez(COLOR.avionLimitado, COLOR.fondo, 0.35);
+}
+document.addEventListener('estilo', () => { colorDeTema(); if (ctx) marcarSucio(); });
+
 function iniciarLienzo(c: HTMLCanvasElement, geo: GeoDatos, esq: Esquema): void {
+  colorDeTema();
   lienzo = c;
   ctx = c.getContext('2d', { alpha: true })!;
   GEO = geo;
