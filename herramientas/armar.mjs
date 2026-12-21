@@ -26,9 +26,11 @@ const paqueteJS = 'var PAQUETE={reglas:' + cadena(paquete.reglas) +
 
 const plantilla = leer('src/pagina.html');
 const estilos = leer('src/estilos.css');
+const estilo = leer('src/estilo.js'); /* v96: manual de estilo visual */
 
 const suelto = plantilla
   .replace('<!--@manifiesto@-->', '')
+  .replace('/*@estilo@*/', estilo)
   .replace('/*@estilos@*/', estilos)
   .replace('/*@datos@*/', paqueteJS)
   .replace('/*@app@*/', app)
@@ -62,6 +64,7 @@ const arranqueApp = `
 })();`;
 writeFileSync(salida + '/index.html', plantilla
   .replace('<!--@manifiesto@-->', '<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icono.svg">')
+  .replace('/*@estilo@*/', estilo)
   .replace('/*@estilos@*/', estilos)
   .replace('<script>/*@datos@*/</script>', '')
   .replace('<script>/*@app@*/</script>', '<script src="./app.js"></script>')

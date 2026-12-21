@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0f172a">
 <title>Restricciones PSN · El Dorado</title>
 <!--@manifiesto@-->
+<script>/*@estilo@*/</script>
 <style>/*@estilos@*/</style>
 </head>
 <body>
@@ -236,10 +237,22 @@ header.barra{padding-left:max(52px,calc(env(safe-area-inset-left) + 52px))!impor
   try{v=localStorage.getItem(K);}catch(e){}
   function pon(d){rt.classList.toggle('tema-oscuro',d);rt.classList.toggle('am-dark',d);rt.style.colorScheme=d?'dark':'light';
     f.textContent=d?'☀️':'🌙';f.title=d?'Cambiar a versión clara':'Cambiar a versión oscura';f.setAttribute('aria-label',d?'Versión clara':'Versión oscura');
-    var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#0f172a':'#f1f5f9';}
+    if(window.ESTILO)ESTILO.aplica(d);}
   pon(v===null?!!(window.matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches):v==='1');
+  addEventListener('storage',function(e){if(e.key===K)pon(e.newValue==='1');});
   f.onclick=function(){var d=!rt.classList.contains('tema-oscuro');pon(d);try{localStorage.setItem(K,d?'1':'0');}catch(e){}};
 })();
 </script>
+<!-- v96: manual de estilo visual. Los colores vienen de ESTILO (src/estilo.js, copia idéntica de la del
+     repositorio mapa-psn-el-dorado-ocupacion), elegidos en el menú de inicio. Aquí solo queda claro / oscuro. -->
+<style>
+:root #appMenu{background:transparent}
+:root #appMenu>button,:root.am-dark #appMenu>button{background:var(--primary);color:var(--on-primary);box-shadow:0 6px 18px color-mix(in srgb,var(--primary) 32%,transparent)}
+:root #appMenu ul,:root.am-dark #appMenu ul{background:var(--bg-surface);border:1px solid var(--border-color);border-radius:20px;box-shadow:var(--shadow-lg)}
+:root #appMenu a,:root.am-dark #appMenu a{color:var(--text-primary)}
+:root #appMenu a:hover,:root #appMenu a:focus-visible,:root.am-dark #appMenu a:hover{background:var(--bg-hover)}
+:root #appMenu a.on,:root.am-dark #appMenu a.on{background:var(--primary);color:var(--on-primary)}
+:root .tema-fab,:root.am-dark .tema-fab{background:var(--bg-surface);border-color:var(--border-strong);color:var(--text-primary);box-shadow:var(--shadow-sm)}
+</style>
 </body>
 </html>
