@@ -44,3 +44,11 @@ Antes de dar algo por terminado: `armar` y `probar`, y que `probar` diga **TODO 
 - Flightradar24 prohíbe la extracción automatizada: no se usa.
 - `eldorado.aero` tiene control antibot: no se resuelven captchas.
 - No se piden ni se manejan credenciales ni claves del usuario.
+
+## Estilo visual (v96)
+
+- `src/estilo.js` es una **copia idéntica** del manual de estilo de `bikut4/mapa-psn-el-dorado-ocupacion`
+  (`src/estilo.js`). `armar.mjs` lo mete en `/*@estilo@*/`. La paleta y los tamaños se eligen en el menú
+  de inicio de ese repositorio (mismo localStorage, clave `psn_v96_estilo`); aquí solo queda el botón
+  claro / oscuro (`psn_theme_eldorado_v27`). Si cambias `estilo.js`, cámbialo en los tres repositorios.
+- Las variables de `estilos.css` (`--tinta`, `--papel`, `--acento`…) apuntan a las del manual al final de la hoja.

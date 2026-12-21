@@ -260,3 +260,25 @@ html.tema-oscuro .chips button.on{background:#38bdf8;color:#0b1120;border-color:
 html.tema-oscuro .reglaFila.editada{background:#0c4a6e}
 .chipsTitulo{flex-basis:100%;font-size:11.5px;font-weight:800;color:var(--suave);text-transform:uppercase;letter-spacing:.04em;margin-top:2px}
 .hojaReglas{margin-top:12px;text-align:center}
+
+/* ===== v96: manual de estilo visual (el mismo en todas las aplicaciones) =====
+   Las variables de esta hoja toman los colores del manual (los pone ESTILO, src/estilo.js, según la
+   paleta del menú de inicio y claro / oscuro). Los colores del mapa (rojo, naranja, violeta, azul,
+   verde) se dibujan en el lienzo y no cambian. */
+:root,:root.tema-oscuro{--tinta:var(--text-primary);--suave:var(--text-muted);--linea:var(--border-color);--papel:var(--bg-surface);
+  --fondoApp:var(--bg-app);--acento:var(--primary);--radio:20px;--sombra:var(--shadow-lg)}
+:root body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+:root .icono,:root.tema-oscuro .icono{background:var(--bg-surface-2);border-radius:999px}
+:root .icono.on,:root .acentoBtn,:root.tema-oscuro .icono.on,:root.tema-oscuro .acentoBtn{background:var(--primary);color:var(--on-primary)}
+:root #buscar{border-radius:999px;border-color:var(--border-strong);background:var(--bg-surface-2);color:var(--text-primary)}
+:root #buscar:focus{border-color:var(--primary);background:var(--bg-surface)}
+:root.tema-oscuro .menuItem{background:var(--bg-surface-2)}
+:root.tema-oscuro .fila,:root.tema-oscuro .segmento button,:root.tema-oscuro .chips button,:root.tema-oscuro .avionItem{background:var(--bg-surface-2)}
+:root .segmento button.on,:root .chips button.on,:root.tema-oscuro .segmento button.on,:root.tema-oscuro .chips button.on{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+:root.tema-oscuro .conc i{background:var(--primary-soft);color:var(--text-primary)}
+:root.tema-oscuro .reglaFila.editada{background:var(--primary-soft)}
+:root :focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+:root .segmento button{border-radius:999px}
+:root .menuItem{border-radius:16px}
+:root .accion{border-radius:999px;background:var(--primary);color:var(--on-primary);box-shadow:0 6px 18px color-mix(in srgb,var(--primary) 32%,transparent)}
+:root .accion:hover{background:var(--primary-hover)}
