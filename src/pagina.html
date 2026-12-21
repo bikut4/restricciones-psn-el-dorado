@@ -173,8 +173,9 @@
 #appMenu a.on{background:#0f172a;color:#fff}
 #appMenu li.ini{border-top:1px solid #0f172a1a;margin-top:4px;padding-top:4px}
 @media (max-width:560px){#appMenu .mact{display:none}}
-@media (prefers-color-scheme:dark){#appMenu{background:#1e293bee}#appMenu>button{background:#38bdf8;color:#0f172a}
-  #appMenu ul{background:#1e293b}#appMenu a{color:#e2e8f0}#appMenu a:hover,#appMenu a:focus-visible{background:#334155}#appMenu a.on{background:#38bdf8;color:#0f172a}}
+/* oscuro: lo pone el botón de tema (clase am-dark en <html>) */
+html.am-dark #appMenu{background:#1e293bee}html.am-dark #appMenu>button{background:#38bdf8;color:#0f172a}
+html.am-dark #appMenu ul{background:#1e293b}html.am-dark #appMenu a{color:#e2e8f0}html.am-dark #appMenu a:hover,html.am-dark #appMenu a:focus-visible{background:#334155}html.am-dark #appMenu a.on{background:#38bdf8;color:#0f172a}
 </style>
 <div id="appMenu">
   <button type="button" aria-haspopup="true" aria-expanded="false" title="Ir a otra aplicación">☰ Menú<span class="mact"> · Estudio</span><span class="mch">▴</span></button>
@@ -215,6 +216,29 @@
     if(alto!==ult){ult=alto;document.documentElement.style.setProperty('--menu-bajo',alto+'px');}
   }
   setInterval(sube,450);addEventListener('resize',function(){setTimeout(sube,60);});setTimeout(sube,300);
+})();
+</script>
+<!-- Tema claro / oscuro: botón fijo y pequeño arriba a la izquierda, igual en todas las apps.
+     Se recuerda entre páginas con la clave psn_theme_eldorado_v27; sin elegir, sigue el del equipo. -->
+<style>
+.tema-fab{position:fixed;z-index:2147482999;top:calc(max(10px,env(safe-area-inset-top)) + 6px);left:max(10px,env(safe-area-inset-left));
+  width:32px;height:32px;padding:0;border:1px solid #cbd5e1;border-radius:50%;background:#ffffffeb;color:#0f172a;
+  font-size:.9rem;line-height:1;cursor:pointer;box-shadow:0 2px 8px #0f172a26;display:flex;align-items:center;justify-content:center}
+.tema-fab:hover{background:#fff}
+html.am-dark .tema-fab{background:#1e293beb;border-color:#334155;color:#f1f5f9;box-shadow:0 2px 8px #0006}
+/* la barra de arriba se corre para dejarle su esquina */
+header.barra{padding-left:max(52px,calc(env(safe-area-inset-left) + 52px))!important}
+</style>
+<button class="tema-fab" id="temaFab" type="button">🌙</button>
+<script>
+(function(){
+  var K='psn_theme_eldorado_v27',rt=document.documentElement,f=document.getElementById('temaFab'),v=null;
+  try{v=localStorage.getItem(K);}catch(e){}
+  function pon(d){rt.classList.toggle('tema-oscuro',d);rt.classList.toggle('am-dark',d);rt.style.colorScheme=d?'dark':'light';
+    f.textContent=d?'☀️':'🌙';f.title=d?'Cambiar a versión clara':'Cambiar a versión oscura';f.setAttribute('aria-label',d?'Versión clara':'Versión oscura');
+    var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#0f172a':'#f1f5f9';}
+  pon(v===null?!!(window.matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches):v==='1');
+  f.onclick=function(){var d=!rt.classList.contains('tema-oscuro');pon(d);try{localStorage.setItem(K,d?'1':'0');}catch(e){}};
 })();
 </script>
 </body>

@@ -198,16 +198,15 @@ button{font:inherit;color:inherit}
 .cargaChico{margin:0;font-size:12px;color:#64748b;min-height:16px}
 .cargaSaltar{justify-self:center;margin-top:6px;border:1px solid #334155;background:transparent;color:#94a3b8;border-radius:999px;padding:9px 16px;font-size:13px;cursor:pointer}
 
-@media (prefers-color-scheme:dark){
-  :root{--tinta:#e2e8f0;--suave:#94a3b8;--linea:#1e293b;--papel:#0f172a;--fondoApp:#0b1120}
-  .icono{background:#1e293b}
-  .icono.on,.acentoBtn{background:#38bdf8;color:#0b1120}
-  .menuItem{background:#1e293b}
-  .fila{background:#111827}
-  .conc i{background:#0c4a6e;color:#e0f2fe}
-  .segmento button{background:#111827}
-  .segmento button.on{background:#38bdf8;color:#0b1120;border-color:#38bdf8}
-}
+/* oscuro: lo pone el botón fijo de tema (clase tema-oscuro en <html>) */
+html.tema-oscuro{--tinta:#e2e8f0;--suave:#94a3b8;--linea:#1e293b;--papel:#0f172a;--fondoApp:#0b1120}
+html.tema-oscuro .icono{background:#1e293b}
+html.tema-oscuro .icono.on,html.tema-oscuro .acentoBtn{background:#38bdf8;color:#0b1120}
+html.tema-oscuro .menuItem{background:#1e293b}
+html.tema-oscuro .fila{background:#111827}
+html.tema-oscuro .conc i{background:#0c4a6e;color:#e0f2fe}
+html.tema-oscuro .segmento button{background:#111827}
+html.tema-oscuro .segmento button.on{background:#38bdf8;color:#0b1120;border-color:#38bdf8}
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important}
 }
@@ -233,10 +232,8 @@ button{font:inherit;color:inherit}
 .avionItem.on{background:var(--acento);color:#fff;border-color:var(--acento)}
 .avionItem b{font-size:14.5px}
 .avionItem small{font-size:11.5px;opacity:.75}
-@media (prefers-color-scheme:dark){
-  .chips button,.avionItem{background:#111827}
-  .chips button.on{background:#38bdf8;color:#0b1120;border-color:#38bdf8}
-}
+html.tema-oscuro .chips button,html.tema-oscuro .avionItem{background:#111827}
+html.tema-oscuro .chips button.on{background:#38bdf8;color:#0b1120;border-color:#38bdf8}
 
 /* ---------- selector de la E15 ---------- */
 .e15Cabeza{display:flex;align-items:center;justify-content:space-between;font-size:16px}
@@ -268,7 +265,7 @@ button{font:inherit;color:inherit}
 .edVista{margin:0;padding:10px 12px;border-radius:12px;background:var(--fondoApp);font-size:14px}
 .edVista.falta{color:var(--peligro)}
 @media (min-width:860px){.panelAncho{width:520px}}
-@media (prefers-color-scheme:dark){.reglaFila.editada{background:#0c4a6e}}
+html.tema-oscuro .reglaFila.editada{background:#0c4a6e}
 .chipsTitulo{flex-basis:100%;font-size:11.5px;font-weight:800;color:var(--suave);text-transform:uppercase;letter-spacing:.04em;margin-top:2px}
 .hojaReglas{margin-top:12px;text-align:center}
 </style>
@@ -2701,8 +2698,9 @@ function conectarInterfaz() {
 #appMenu a.on{background:#0f172a;color:#fff}
 #appMenu li.ini{border-top:1px solid #0f172a1a;margin-top:4px;padding-top:4px}
 @media (max-width:560px){#appMenu .mact{display:none}}
-@media (prefers-color-scheme:dark){#appMenu{background:#1e293bee}#appMenu>button{background:#38bdf8;color:#0f172a}
-  #appMenu ul{background:#1e293b}#appMenu a{color:#e2e8f0}#appMenu a:hover,#appMenu a:focus-visible{background:#334155}#appMenu a.on{background:#38bdf8;color:#0f172a}}
+/* oscuro: lo pone el botón de tema (clase am-dark en <html>) */
+html.am-dark #appMenu{background:#1e293bee}html.am-dark #appMenu>button{background:#38bdf8;color:#0f172a}
+html.am-dark #appMenu ul{background:#1e293b}html.am-dark #appMenu a{color:#e2e8f0}html.am-dark #appMenu a:hover,html.am-dark #appMenu a:focus-visible{background:#334155}html.am-dark #appMenu a.on{background:#38bdf8;color:#0f172a}
 </style>
 <div id="appMenu">
   <button type="button" aria-haspopup="true" aria-expanded="false" title="Ir a otra aplicación">☰ Menú<span class="mact"> · Estudio</span><span class="mch">▴</span></button>
@@ -2743,6 +2741,29 @@ function conectarInterfaz() {
     if(alto!==ult){ult=alto;document.documentElement.style.setProperty('--menu-bajo',alto+'px');}
   }
   setInterval(sube,450);addEventListener('resize',function(){setTimeout(sube,60);});setTimeout(sube,300);
+})();
+</script>
+<!-- Tema claro / oscuro: botón fijo y pequeño arriba a la izquierda, igual en todas las apps.
+     Se recuerda entre páginas con la clave psn_theme_eldorado_v27; sin elegir, sigue el del equipo. -->
+<style>
+.tema-fab{position:fixed;z-index:2147482999;top:calc(max(10px,env(safe-area-inset-top)) + 6px);left:max(10px,env(safe-area-inset-left));
+  width:32px;height:32px;padding:0;border:1px solid #cbd5e1;border-radius:50%;background:#ffffffeb;color:#0f172a;
+  font-size:.9rem;line-height:1;cursor:pointer;box-shadow:0 2px 8px #0f172a26;display:flex;align-items:center;justify-content:center}
+.tema-fab:hover{background:#fff}
+html.am-dark .tema-fab{background:#1e293beb;border-color:#334155;color:#f1f5f9;box-shadow:0 2px 8px #0006}
+/* la barra de arriba se corre para dejarle su esquina */
+header.barra{padding-left:max(52px,calc(env(safe-area-inset-left) + 52px))!important}
+</style>
+<button class="tema-fab" id="temaFab" type="button">🌙</button>
+<script>
+(function(){
+  var K='psn_theme_eldorado_v27',rt=document.documentElement,f=document.getElementById('temaFab'),v=null;
+  try{v=localStorage.getItem(K);}catch(e){}
+  function pon(d){rt.classList.toggle('tema-oscuro',d);rt.classList.toggle('am-dark',d);rt.style.colorScheme=d?'dark':'light';
+    f.textContent=d?'☀️':'🌙';f.title=d?'Cambiar a versión clara':'Cambiar a versión oscura';f.setAttribute('aria-label',d?'Versión clara':'Versión oscura');
+    var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#0f172a':'#f1f5f9';}
+  pon(v===null?!!(window.matchMedia&&matchMedia('(prefers-color-scheme:dark)').matches):v==='1');
+  f.onclick=function(){var d=!rt.classList.contains('tema-oscuro');pon(d);try{localStorage.setItem(K,d?'1':'0');}catch(e){}};
 })();
 </script>
 </body>
