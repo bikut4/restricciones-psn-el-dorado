@@ -45,6 +45,13 @@ Antes de dar algo por terminado: `armar` y `probar`, y que `probar` diga **TODO 
 - `eldorado.aero` tiene control antibot: no se resuelven captchas.
 - No se piden ni se manejan credenciales ni claves del usuario.
 
+## Textos editables (v129)
+
+- `src/textos.js` es una **copia idéntica** de `src/textos.js` de `bikut4/mapa-psn-el-dorado-ocupacion`; `armar.mjs` lo mete
+  en `/*@textos@*/`. El editor vive allá (`textos/`). Si cambias textos de esta aplicación, rehaz allá la lista con
+  `python3 -I tools/textos.py --estudio <esta carpeta>`. En la versión en línea pide `textos.json` (los textos publicados);
+  el archivo suelto no pide nada a la red.
+
 ## Estilo visual (v96)
 
 - `src/estilo.js` es una **copia idéntica** del manual de estilo de `bikut4/mapa-psn-el-dorado-ocupacion`
