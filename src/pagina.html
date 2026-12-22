@@ -7,6 +7,7 @@
 <title>Restricciones PSN · El Dorado</title>
 <!--@manifiesto@-->
 <script>/*@estilo@*/</script>
+<script>/*@textos@*/</script>
 <style>/*@estilos@*/</style>
 </head>
 <body>
@@ -187,6 +188,7 @@ html.am-dark #appMenu ul{background:#1e293b}html.am-dark #appMenu a{color:#e2e8f
     <li><a role="menuitem" href="https://bikut4.github.io/mapa-psn-el-dorado-ocupacion/edicion/">✏️ Edición del mapa</a></li>
     <li><a role="menuitem" href="https://bikut4.github.io/mapa-psn-el-dorado/swing-gate/">🚪 Swing gate</a></li>
     <li><a role="menuitem" href="https://bikut4.github.io/restricciones-psn-el-dorado/dist/app/" class="on" aria-current="page">📐 Estudio de restricciones</a></li>
+    <li><a role="menuitem" href="https://bikut4.github.io/mapa-psn-el-dorado-ocupacion/textos/" id="edTextos">🔤 Editar textos</a></li>
     <li class="ini"><a role="menuitem" href="https://bikut4.github.io/mapa-psn-el-dorado/">🏠 Menú principal</a></li>
   </ul>
 </div>
@@ -254,5 +256,10 @@ header.barra{padding-left:max(52px,calc(env(safe-area-inset-left) + 52px))!impor
 :root #appMenu a.on,:root.am-dark #appMenu a.on{background:var(--primary);color:var(--on-primary)}
 :root .tema-fab,:root.am-dark .tema-fab{background:var(--bg-surface);border-color:var(--border-strong);color:var(--text-primary);box-shadow:var(--shadow-sm)}
 </style>
+<script>
+/* v129: textos editables (TXT, copia de src/textos.js). «🔤 Editar textos» deja tocar un texto y cambiarlo. */
+TXT.inicia('https://bikut4.github.io/mapa-psn-el-dorado-ocupacion/');
+document.getElementById('edTextos').addEventListener('click',function(e){e.preventDefault();document.getElementById('appMenu').classList.remove('abierto');TXT.tocar(true);});
+</script>
 </body>
 </html>
