@@ -154,6 +154,7 @@
   function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;}
   function boton(x,f,c){var b=el('button',c||'',x);b.type='button';b.onclick=f;return b;}
   function tocar(si){
+    if(si&&window.CLAVE&&!CLAVE.abierta()){CLAVE.pide('Los textos hacen parte de la aplicación.').then(function(ok){if(ok)tocar(true);});return;} /* v140 */
     on=!!si;pausa=false;if(ui){ui.remove();ui=null;}marca(null);
     if(!on)return;
     if(!document.getElementById('txCss')){var s=el('style');s.id='txCss';s.textContent=CSS;document.head.append(s);}
