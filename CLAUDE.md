@@ -52,6 +52,12 @@ Antes de dar algo por terminado: `armar` y `probar`, y que `probar` diga **TODO 
   `python3 -I tools/textos.py --estudio <esta carpeta>`. En la versión en línea pide `textos.json` (los textos publicados);
   el archivo suelto no pide nada a la red.
 
+## Clave de edición (v140)
+
+- `src/clave.js` es **copia idéntica** de la de `bikut4/mapa-psn-el-dorado-ocupacion`; `armar.mjs` la mete después de `textos.js`.
+  **La clave nunca se escribe en el repositorio** (es público): solo su huella, que cambia `tools/clave.py` de allá.
+  Lo protegido se lista al final de `src/pagina.html` (`CLAVE.protege`). Ver y exportar las reglas es libre.
+
 ## Estilo visual (v96)
 
 - `src/estilo.js` es una **copia idéntica** del manual de estilo de `bikut4/mapa-psn-el-dorado-ocupacion`

@@ -28,7 +28,7 @@ const plantilla = leer('src/pagina.html');
 const estilos = leer('src/estilos.css');
 const estilo = leer('src/estilo.js'); /* v96: manual de estilo visual */
 
-const textos = leer('src/textos.js'); /* v129: textos editables */
+const textos = leer('src/textos.js') + leer('src/clave.js'); /* v129: textos editables; v140: clave de edición */
 
 const suelto = plantilla
   .replace('<!--@manifiesto@-->', '')
