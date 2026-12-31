@@ -21,6 +21,7 @@ button{font:inherit;color:inherit}
 
 #fondo{position:fixed;inset:0;overflow:hidden;z-index:0;pointer-events:none;background:var(--fondoApp)}
 #fondoCapa{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;will-change:transform}
+.conFoto #fondo{background:#484820} /* el mismo verde con que termina el piso recreado */
 #fondo img{position:absolute;display:block;max-width:none;user-select:none;-webkit-user-drag:none}
 #lienzo{position:fixed;inset:0;width:100%;height:100%;z-index:1;display:block;touch-action:none;cursor:grab}
 #lienzo:active{cursor:grabbing}

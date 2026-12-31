@@ -192,14 +192,15 @@ function pintar(): void {
   dibujarAviones(v);
   /* mientras se arrastra no se escriben los rótulos: el texto es lo más caro de dibujar */
   if (EST.capas.rotulos && !EST.moviendo) dibujarRotulos(v);
+  if (!EST.moviendo) dibujarSalidas(true);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
 function dibujarPlataformas(v: Vista): void {
   const r = 38 * UPM;
-  ctx.globalAlpha = EST.capas.fondo ? 0.3 : 0.9;
+  if (EST.capas.fondo) return;   /* la foto ya trae el piso */
+  ctx.globalAlpha = 0.9;
   for (let p = 0; p < RED.n; p++) {
-    if (EST.capas.fondo && !/^G/.test(RED.ids[p])) continue;   /* la foto ya trae el piso; solo le falta la esquina de las G */
     if (!visible(v, PX[p], PY[p], r)) continue;
     ctx.beginPath();
     ctx.arc(PX[p], PY[p], r, 0, 6.2832);
@@ -303,22 +304,22 @@ const G_DER = [[1728, 920], [1775, 926], [1812, 892], [1850, 862], [1905, 894], 
 const G_EJE = [[1394, 886], [1470, 872], [1550, 897], [1640, 930], [1728, 920]];
 const G_IZQ = [[1394, 886], [1372, 930], [1354, 1004], [1308, 996], [1249, 1012], [1200, 1062], [1150, 1110]];
 const hayG = (): boolean => [...EST.seleccion].some((p) => /^G[2-9]$/.test(RED.ids[p]));
-function dibujarSalidas(): void {
+function dibujarSalidas(letras = false): void {
   if (EST.vista !== 'real' || !hayG()) return;
   const linea = (P: number[][]): void => { ctx.beginPath(); P.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); };
   const S = [...EST.seleccion].map((p) => RED.ids[p]), V = [...SALIDAS.values()];
   const libreDer = !S.includes('G6') && (!V.length || V.some((q) => q.der)), libreIzq = !S.includes('G4') && (!V.length || V.some((q) => q.izq));
-  ctx.lineWidth = Math.max(9, 4 / CAM.k); ctx.strokeStyle = COLOR.avionLimitado; ctx.globalAlpha = 0.35; linea(G_EJE);
+  ctx.lineWidth = Math.max(9, 4 / CAM.k); ctx.strokeStyle = COLOR.avionLimitado; ctx.globalAlpha = 0.35; if (!letras) linea(G_EJE);
   ctx.globalAlpha = 0.9;
   for (const [P, si, t] of [[G_DER, libreDer, 'Salida por G6'], [G_IZQ, libreIzq, 'Salida por G4']] as [number[][], boolean, string][]) {
     ctx.strokeStyle = si ? COLOR.avionElegido : COLOR.avionCerrado; ctx.fillStyle = ctx.strokeStyle;
-    ctx.setLineDash(si ? [] : [16, 14]); linea(P); ctx.setLineDash([]);
+    if (!letras) { ctx.setLineDash(si ? [] : [16, 14]); linea(P); ctx.setLineDash([]); }
     const [x, y] = P[P.length - 1], [a, b] = P[P.length - 2], h = 15 / CAM.k;
     ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(y - b, x - a)); ctx.beginPath();
     if (si) { ctx.moveTo(h, 0); ctx.lineTo(-h * 0.6, -h * 0.8); ctx.lineTo(-h * 0.6, h * 0.8); ctx.closePath(); ctx.fill(); }
     else { ctx.moveTo(-h / 2, -h / 2); ctx.lineTo(h / 2, h / 2); ctx.moveTo(h / 2, -h / 2); ctx.lineTo(-h / 2, h / 2); ctx.stroke(); }
     ctx.restore();
-    if (EST.moviendo) continue;
+    if (!letras) continue;
     ctx.font = `800 ${13 / CAM.k}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = 5 / CAM.k; ctx.strokeStyle = COLOR.textoHalo;
     const tx = t + (si ? ' ✓' : ' ✕'), yy = y + 26 / CAM.k, m = CAM.vw / 2 / CAM.k - 62 / CAM.k, xx = Math.max(CAM.cx - m, Math.min(CAM.cx + m, x));
@@ -339,39 +340,32 @@ function colorDe(p: number): string {
 function dibujarAviones(v: Vista): void {
   const conAvion = hayAvion();
   const radioMax = 80 * UPM;        /* ningún avión pasa de eso: sirve para descartar rápido */
-  for (let p = 0; p < RED.n; p++) {
+  /* encima van las afectadas y de último la elegida: así ninguna vecina las tapa */
+  const orden: number[] = [];
+  for (let p = 0; p < RED.n; p++) if (!AFECTADAS.has(p) && !SALIDAS.has(p) && !EST.seleccion.has(p)) orden.push(p);
+  for (const p of new Set([...SALIDAS.keys(), ...AFECTADAS.keys()])) if (!EST.seleccion.has(p)) orden.push(p);
+  orden.push(...EST.seleccion);
+  for (const p of orden) {
     if (OCULTA[p]) continue;
     if (!visible(v, PX[p], PY[p], radioMax)) continue;
     const modelo = modeloParaPosicion(p);
     const b = envergaduraDe(p, modelo);
-    const s = silueta(modelo);
-    const esc = (b / s.b) * UPM;
     const entra = !conAvion || CABEN.has(p);
     const color = colorDe(p);
 
     if (conAvion && !entra && EST.atenuarNoCaben && !EST.seleccion.has(p) && !AFECTADAS.has(p))
       ctx.globalAlpha = 0.16;
 
-    /* envergadura en pantalla: decide si se pega una estampa o se traza de verdad */
+    /* envergadura en pantalla: decide qué estampa se pega */
     const pxEnv = b * UPM * CAM.k;
     const escalon = escalonDe(pxEnv);
     ctx.save();
     ctx.translate(PX[p], PY[p]);
     ctx.rotate(PROT[p]);
-    if (escalon) {
-      const e = estampaDe(modelo, color, escalon, dpr);
-      const lado = (e.lado / escalon) * b * UPM;     /* del escalón al tamaño real del mundo */
-      ctx.drawImage(e.lienzo, -lado / 2, -lado / 2, lado, lado);
-    } else {
-      ctx.scale(esc, esc);
-      ctx.fillStyle = color;
-      ctx.fill(s.cuerpo);
-      ctx.fill(s.piezas);
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha *= 0.4;
-      ctx.fill(s.claro);
-      ctx.globalAlpha /= 0.4;
-    }
+    const marca: Marca = EST.seleccion.has(p) ? 'elegida' : AFECTADAS.has(p) || color === COLOR.avionCerrado ? 'fuerte' : 'suave';
+    const e = estampaDe(modelo, color, marca, escalon);
+    const lado = (e.lado / escalon) * b * UPM;     /* del escalón al tamaño real del mundo */
+    ctx.drawImage(e.lienzo, -lado / 2, -lado / 2, lado, lado);
     ctx.restore();
 
     if (conAvion && entra && !EST.seleccion.has(p) && !AFECTADAS.has(p)) {
@@ -404,7 +398,10 @@ function dibujarRotulos(v: Vista): void {
   for (let p = 0; p < RED.n; p++) if (!ya.has(p)) orden.push(p);
   for (const p of orden) {
     if (OCULTA[p]) continue;
-    const y = PY[p] + 30 * UPM;
+    /* el número va justo debajo del avión dibujado, no encima */
+    const mod = modeloParaPosicion(p), sil = silueta(mod), env = envergaduraDe(p, mod);
+    const alto = Math.max(Math.abs(Math.cos(PROT[p])) * sil.l / sil.b, Math.abs(Math.sin(PROT[p]))) * 0.5 * env;
+    const y = PY[p] + Math.max(20, alto) * UPM + px * 0.62;
     if (!visible(v, PX[p], y, 40 * UPM)) continue;
     const t = E15IDX.includes(p) ? rotuloE15 : RED.ids[p];
     const an = t.length * px * 0.62, al = px * 0.95;

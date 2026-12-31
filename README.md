@@ -81,7 +81,8 @@ El motor de reglas es el mismo que el de la aplicación grande, verificado contr
   restricción. Es la misma tabla que usa la aplicación grande.
 - `datos/geo_mapa.json`: proyección, calles de rodaje, edificios y plataformas, de OpenStreetMap,
   corregidos a mano. De referencia, no cartografía oficial.
-- La foto aérea es la ortoimagen Bogotá 2025 de IDECA (CC BY 4.0), limpiada en el proyecto del mapa grande. Solo se pide si la enciendes, y no cubre la esquina de las G.
+- La foto aérea es la ortoimagen Bogotá 2025 de IDECA (CC BY 4.0), limpiada en el proyecto del mapa grande. Solo se pide si la enciendes. No cubre la esquina de las G ni los alrededores: ese piso es una recreación (`herramientas/zona_g.py`), hecha con los contornos de OpenStreetMap y texturas de la misma foto.
+- Los aviones son los del modelo 3D del mapa grande vistos desde arriba (`datos/aviones.json`, sale de `herramientas/aviones.py`). El color del borde dice el estado de la posición.
 
 No es la asignación real de OPAIN: sirve para consultar y planear, no para operar.
 

@@ -513,6 +513,7 @@ button{font:inherit;color:inherit}
 
 #fondo{position:fixed;inset:0;overflow:hidden;z-index:0;pointer-events:none;background:var(--fondoApp)}
 #fondoCapa{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;will-change:transform}
+.conFoto #fondo{background:#484820} /* el mismo verde con que termina el piso recreado */
 #fondo img{position:absolute;display:block;max-width:none;user-select:none;-webkit-user-drag:none}
 #lienzo{position:fixed;inset:0;width:100%;height:100%;z-index:1;display:block;touch-action:none;cursor:grab}
 #lienzo:active{cursor:grabbing}
@@ -891,6 +892,7 @@ html.tema-oscuro .reglaFila.editada{background:#0c4a6e}
     <label class="menuChk"><input type="checkbox" data-capa="fondo"> Mostrar la foto en el mapa real</label>
     <button class="menuItem" id="miBajarSat">⬇ Bajarla para moverse sin esperas (12 MB)</button>
     <p class="estado">Ortoimagen Bogotá 2025 © SDP / IDECA – UAECD, CC BY 4.0, sin los aviones, equipos ni puentes de ese día.</p>
+    <p class="estado">Esa foto no llega hasta las G: su piso y los alrededores son una recreación hecha con el mapa abierto (© OpenStreetMap), no una foto.</p>
     <p id="satEstado" class="estado"></p>
     <div class="menuTitulo">Tamaño de los aviones</div>
     <div class="segmento" id="segTamano">
@@ -994,6 +996,8 @@ html.tema-oscuro .reglaFila.editada{background:#0c4a6e}
   var n=['reglas','geo_mapa','esquema','flota','piso'];
   var p=await Promise.all(n.map(function(x){return fetch('./datos/'+x+'.json').then(function(r){return r.json();});}));
   arrancar({reglas:p[0],geo:p[1],esquema:p[2],flota:p[3],piso:p[4]});
+  /* las imágenes de los aviones llegan después: mientras tanto se ven las siluetas */
+  fetch('./datos/aviones.json').then(function(r){return r.json();}).then(ponerAviones).catch(function(){});
   if('serviceWorker' in navigator){
     /* si ya había una versión guardada y llega una nueva, se recarga una vez para mostrarla */
     var habia=!!navigator.serviceWorker.controller, recargada=false;
