@@ -10,6 +10,7 @@ interface Paquete {
   geo: GeoDatos;
   esquema: Esquema;
   flota: FlotaDatos;
+  piso: PisoDatos;
 }
 
 /* ---------- pantalla de carga ---------- */
@@ -37,13 +38,13 @@ async function arrancar(p: Paquete): Promise<void> {
   paso('Armando el mapa…', 22);
   await respirar();
   iniciarLienzo($('lienzo') as HTMLCanvasElement, p.geo, p.esquema);
-  iniciarFondo($('fondoCapa'));
+  iniciarFondo($('fondoCapa'), p.piso);
   conectarGestos($('lienzo'), tocarMapa);
   window.addEventListener('resize', () => { ajustarTamano(); if (window.__fondoCam) window.__fondoCam(); });
-  encuadrar(0, 0, MUNDO.w, MUNDO.h, 20, 0);
+  conectarInterfaz();
+  vistaInicial();
   if (window.__fondoCam) window.__fondoCam();
   marcarSucio();
-  conectarInterfaz();
 
   /* Nada más que pedir: el mapa de vectores ya viene dentro del archivo.  La foto
      satelital solo se baja si el usuario la enciende en el menú. */
@@ -84,6 +85,7 @@ function motivoBloqueo(psn: number): string | null {
   const yo = RED.ids[psn];
   const otra = RED.ids[a.origen] + (E15IDX.includes(psn) && E15IDX.includes(a.origen) ? ' (es el mismo puesto E15)' : '');
   if (esCierre(a.efecto)) return 'La ' + yo + ' está restringida: no se puede usar mientras la ' + otra + ' esté en uso.';
+  if (a.efecto === Efecto.Movimiento && SALIDAS.has(psn)) return SALIDAS.get(psn)!.der || SALIDAS.get(psn)!.izq ? null : 'La ' + yo + ' no se puede mover ni remolcar con lo que ya elegiste.';
   if (a.efecto === Efecto.Movimiento) return 'La ' + yo + ' está restringida: con la ' + otra + ' en uso no se puede sacar ni meter el avión.';
   if (a.efecto === Efecto.Limitada && a.maxCat < 4 && hayAvion() && EST.cat > a.maxCat)
     return 'La ' + yo + ' está restringida: con la ' + otra + ' en uso solo admite hasta tamaño ' + CATS[a.maxCat] +
@@ -104,6 +106,7 @@ function tocarPosicion(psn: number): void {
     EST.seleccion.add(psn);
   }
   tras();
+  enfocar(false);
 }
 /* ---------- la E15 ----------
    Es un solo puesto con cinco variantes, y en el mapa se dibuja una sola.  Tocarla abre
@@ -182,6 +185,170 @@ function limpiarSeleccion(): void {
   tras();
 }
 
+/* ---------- celular ----------
+   Sectores para saltar de una parte a otra con un toque, la hoja que se sube y se baja con el dedo, y el mapa que se acomoda en
+   el espacio que la hoja deja libre. */
+const PREF = 'psn_estudio_';
+function guardaPref(k: string, v: string): void { try { localStorage.setItem(PREF + k, v); } catch { /* sin permiso: no se recuerda */ } }
+function leePref(k: string): string { try { return localStorage.getItem(PREF + k) || ''; } catch { return ''; } }
+
+const SECTORES: { k: string; t: string; z: string[] }[] = [
+  { k: 'todo', t: 'Todo', z: [] },
+  { k: 'norte', t: '11 a 24', z: ['norte'] }, { k: 'espin1', t: '26 a 42', z: [] }, { k: 'espin2', t: '43 a 61', z: [] },
+  { k: 'rem_norte', t: '62 a 68', z: ['rem_norte'] }, { k: 'sur', t: '71 a 89', z: ['sur'] }, { k: 'rem_sur', t: '101 a 107', z: ['rem_sur'] },
+  { k: 't2', t: 'T2 · F', z: ['t2'] }, { k: 'carga', t: 'Carga · E', z: ['carga'] }, { k: 'manto', t: 'Mantenimiento · G', z: ['manto', 'recinto'] },
+];
+let sectorActual = 'todo';
+const RANGO: Record<string, [number, number]> = { norte: [11, 24], espin1: [26, 42], espin2: [43, 61], rem_norte: [62, 68], sur: [71, 89], rem_sur: [101, 107] };
+function delSector(k: string): number[] {
+  const out: number[] = [];
+  for (let p = 0; p < RED.n; p++) {
+    const id = RED.ids[p], n = /^\d+$/.test(id) ? +id : 0, r = RANGO[k];
+    if (k === 'todo' || (r && n >= r[0] && n <= r[1]) || (k === 't2' && id[0] === 'F') || (k === 'carga' && id[0] === 'E') || (k === 'manto' && id[0] === 'G')) out.push(p);
+  }
+  return out;
+}
+
+const enTelefono = (): boolean => CAM.vw < 700 || CAM.vh <= 500;
+/** Lo que queda libre del mapa entre la barra de arriba y la hoja. */
+function libre(): { x0: number; y0: number; x1: number; y1: number } {
+  const l = { x0: 0, y0: 0, x1: CAM.vw, y1: CAM.vh };
+  const s = $('sectores').getBoundingClientRect(), b = document.querySelector('.barra')!.getBoundingClientRect();
+  const col = s.height > s.width;   /* en computador los sectores van en columna, a la izquierda */
+  l.y0 = Math.max(b.bottom, s.height && !col ? s.bottom : 0) + 4;
+  if (col) l.x0 = s.right;
+  const h = $('hoja');
+  if (!h.hidden) {
+    const r = h.getBoundingClientRect();
+    if (r.width < CAM.vw * 0.75) l.x0 = r.right;
+    else if (r.width >= CAM.vw * 0.75) l.y1 = Math.max(l.y0 + 120, CAM.vh - r.height);
+  }
+  return l;
+}
+function encuadrarPsn(ps: number[], margen: number, kTope: number, ms: number): void {
+  if (!ps.length) return;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of ps) { x0 = Math.min(x0, PX[p]); x1 = Math.max(x1, PX[p]); y0 = Math.min(y0, PY[p]); y1 = Math.max(y1, PY[p]); }
+  if (EST.vista === 'real' && hayG() && ps.some((p) => EST.seleccion.has(p))) { x0 = Math.min(x0, 1190); x1 = Math.max(x1, 2000); y1 = Math.max(y1, 1090); }   /* que se vean las dos salidas */
+  const m = margen * UPM, l = libre();
+  const k = limitarK(Math.min(kTope, (l.x1 - l.x0 - 12) / (x1 - x0 + 2 * m), (l.y1 - l.y0 - 12) / (y1 - y0 + 2 * m)));
+  irA((x0 + x1) / 2 + (CAM.vw / 2 - (l.x0 + l.x1) / 2) / k, (y0 + y1) / 2 + (CAM.vh / 2 - (l.y0 + l.y1) / 2) / k, k, ms);
+}
+function irSector(k: string, ms = 380): void {
+  marcarSector(k, ms);
+  encuadrarPsn(delSector(k), k === 'todo' ? 45 : 42, 3, ms);
+}
+function marcarSector(k: string, ms: number): void {
+  sectorActual = k;
+  guardaPref('sector', k);
+  document.querySelectorAll<HTMLElement>('#sectores [data-s]').forEach((b) => {
+    const on = b.dataset.s === k;
+    b.classList.toggle('on', on);
+    if (on) { const c = $('sectores'); c.scrollTo({ left: b.offsetLeft - c.clientWidth / 2 + b.offsetWidth / 2, behavior: ms ? 'smooth' : 'auto' }); }
+  });
+}
+/** Que se vean la elegida y las que cierra.  Si ya se ven bien y no es un teléfono, el mapa no se mueve. */
+function enfocar(siempre: boolean, ms = 420): void {
+  if (!EST.seleccion.size || (!siempre && !enTelefono())) return;
+  if (EST.seleccion.size === 1) { const p = [...EST.seleccion][0], s = SECTORES.find((x) => x.k !== 'todo' && delSector(x.k).includes(p)); if (s) marcarSector(s.k, ms); }
+  requestAnimationFrame(() => encuadrarPsn([...EST.seleccion, ...AFECTADAS.keys()], 48, Math.max(EST.vista === 'real' ? 0.75 : 1.15, Math.min(CAM.k, 2)), ms));
+}
+function vistaInicial(): void {
+  const s = leePref('sector');
+  irSector(SECTORES.some((x) => x.k === s) ? s : enTelefono() && CAM.vh > CAM.vw ? 'norte' : 'todo', 0);
+}
+function vistaEnBoton(): void {
+  const real = EST.vista === 'real';
+  $('btnVista').textContent = real ? '🛰' : '▦';
+  $('chVista').textContent = real ? '▦ Esquema' : '🛰 Real';
+}
+
+let irDeBusqueda: (id: string) => void = () => {};
+function sugerir(q: string): void {
+  const c = $('sugeridas'), t = q.trim().toUpperCase();
+  c.replaceChildren();
+  const L = t ? RED.ids.filter((id) => id.startsWith(t) && !/^E15[A-D]/.test(id)).sort((a, b) => RED.rank[RED.indice.get(a)!] - RED.rank[RED.indice.get(b)!]).slice(0, 14) : [];
+  c.hidden = !t;
+  if (t && !L.length) c.textContent = 'No hay una posición que empiece por ' + t;
+  for (const id of L) {
+    const b = document.createElement('button');
+    b.textContent = id;
+    b.onpointerdown = (e) => { e.preventDefault(); };
+    b.onclick = () => irDeBusqueda(id);
+    c.append(b);
+  }
+}
+
+/** Alto de la hoja: baja (solo el resumen), media o alta. */
+let hojaAlto: 'baja' | 'media' | 'alta' = 'media';
+function hojaEn(a: 'baja' | 'media' | 'alta'): void {
+  hojaAlto = a;
+  const h = $('hoja');
+  h.classList.toggle('baja', a === 'baja');
+  h.classList.toggle('alta', a === 'alta');
+  document.body.classList.toggle('hojaAlta', a === 'alta');
+  if (a === 'baja') h.scrollTop = 0;
+}
+/** Los tamaños que admite la elegida, para cambiar el avión sin salir de la hoja. */
+function pintarTamanos(): void {
+  const c = $('hojaTam');
+  c.replaceChildren();
+  if (EST.seleccion.size !== 1) { c.hidden = true; return; }
+  c.hidden = false;
+  const p = [...EST.seleccion][0], act = EST.modelo ? -1 : EST.cat;
+  for (let k = RED.min[p]; k <= RED.max[p]; k++) {
+    const b = document.createElement('button');
+    b.textContent = CATS[k];
+    b.setAttribute('aria-label', 'Con un avión tamaño ' + CATS[k]);
+    b.classList.toggle('on', act === k);
+    b.onclick = () => { elegirAvion(null, act === k ? -1 : k); enfocar(false); };
+    c.append(b);
+  }
+  const m = document.createElement('button');
+  m.className = 'ancho' + (EST.modelo ? ' on' : '');
+  m.textContent = EST.modelo ? '✈ ' + nomModelo(EST.modelo) : '✈ Elegir modelo';
+  m.onclick = () => { abrir('avion', true); pintarAvion(); };
+  c.append(m);
+}
+function conectarCelular(): void {
+  const c = $('sectores');
+  $('chVista').onclick = () => $('btnVista').click();
+  for (const s of SECTORES) {
+    const b = document.createElement('button');
+    b.dataset.s = s.k;
+    b.textContent = s.t;
+    b.onclick = () => irSector(s.k);
+    c.append(b);
+  }
+  vistaEnBoton();
+  if (leePref('foto')) { EST.capas.fondo = true; document.querySelector<HTMLInputElement>('[data-capa=fondo]')!.checked = true; encenderFoto(true); }
+  /* la hoja sigue al dedo desde su cabecera */
+  const h = $('hoja'), cab = $('hojaAgarre');
+  let y0 = -1, alto0 = 0, alto = 0, t0 = 0;
+  const orden = ['baja', 'media', 'alta'] as const;
+  const mover = (d: number): void => { hojaEn(orden[Math.max(0, Math.min(2, orden.indexOf(hojaAlto) + d))]); if (hojaAlto !== 'alta') enfocar(false); };
+  cab.addEventListener('pointerdown', (e) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    y0 = e.clientY; alto0 = alto = h.offsetHeight; t0 = performance.now(); cab.setPointerCapture(e.pointerId); h.classList.add('arrastra');
+  });
+  cab.addEventListener('pointermove', (e) => {
+    if (y0 < 0 || !enTelefono() || CAM.vw > CAM.vh) return;
+    alto = Math.max(70, Math.min(CAM.vh * 0.88, alto0 + y0 - e.clientY));
+    h.style.height = alto + 'px'; h.style.maxHeight = 'none';
+  });
+  const fin = (e: PointerEvent): void => {
+    if (y0 < 0) return;
+    const d = y0 - e.clientY, rapido = performance.now() - t0 < 260;
+    y0 = -1; h.classList.remove('arrastra'); h.style.height = ''; h.style.maxHeight = '';
+    if (Math.abs(d) < 6) { mover(hojaAlto === 'alta' ? -1 : 1); return; }
+    if (d < -70 && hojaAlto === 'baja') { limpiarSeleccion(); return; }
+    const n = Math.abs(d) > CAM.vh * 0.38 ? 2 : Math.abs(d) > (rapido ? 24 : 50) ? 1 : 0;
+    mover(d > 0 ? n : -n);
+  };
+  cab.addEventListener('pointerup', fin);
+  cab.addEventListener('pointercancel', fin);
+}
+
 const TIPO_PUESTO = ['Puesto con puente', 'Puesto remoto', 'Puesto de carga', 'Puesto de mantenimiento', 'Recinto'];
 
 /** «con cualquier avión», «con un avión tamaño D», «con un avión del grupo C5 o C6». */
@@ -218,8 +385,11 @@ const filasOrdenadas = (): [number, Afectacion][] => [...AFECTADAS.entries()].so
 
 function pintarHoja(): void {
   const hoja = $('hoja');
-  if (!EST.seleccion.size) { hoja.hidden = true; return; }
+  document.body.classList.toggle('conHoja', EST.seleccion.size > 0);
+  if (!EST.seleccion.size) { hoja.hidden = true; hojaEn('media'); return; }
+  if (hoja.hidden) hoja.scrollTop = 0;
   hoja.hidden = false;
+  pintarTamanos();
   const elegidas = [...EST.seleccion].sort((a, b) => RED.rank[a] - RED.rank[b]);
   txt('hojaTitulo', (elegidas.length === 1 ? 'Posición ' : 'Posiciones ') + elegidas.map((p) => RED.ids[p]).join(', '));
 
@@ -260,7 +430,7 @@ function pintarHoja(): void {
     ? 'Si ocupas ' + cual + conAvion + ': ' +
       (cerradas ? cerradas + (cerradas === 1 ? ' posición no se puede usar' : ' posiciones no se pueden usar') : '') +
       (cerradas && limitadas ? ' y ' : '') +
-      (limitadas ? limitadas + (limitadas === 1 ? ' queda limitada' : ' quedan limitadas') : '') +
+      (limitadas ? limitadas + (SALIDAS.size && SALIDAS.size === limitadas ? (limitadas === 1 ? ' solo puede moverse por un lado' : ' tienen restringido el movimiento') : limitadas === 1 ? ' queda limitada' : ' quedan limitadas') : '') +
       '.' + (hermanas.size ? ' ' + e15Txt() : '')
     : 'Ocupar ' + cual + conAvion + ' no afecta a ninguna otra posición.' + (hermanas.size ? ' ' + e15Txt() : ''));
 
@@ -294,8 +464,11 @@ function fila(desde: number, hacia: number, efecto: Efecto, maxCat: number, regl
   const efe = RED.rEfeTxt[regla];
   let dice: string, porque: string;
   if (efe.toUpperCase().startsWith('MOVE:')) {
-    dice = 'restricción de movimiento';
-    porque = efe.slice(5).trim();
+    const q = (inverso ? null : SALIDAS.get(hacia)) || salidaDe(regla)!;
+    dice = inverso ? 'le tapa la salida ' + (q.der ? 'de abajo, por la G4' : 'de la derecha, por la G6') : fraseSalida(q);
+    porque = inverso ? 'mientras esté ocupada, la ' + RED.ids[hacia] + ' ' + fraseSalida(q)
+      : q.por ? q.por : 'mientras la ' + RED.ids[desde] + ' esté ocupada';
+    if (!q.der && !q.izq) b.className = 'fila cerrada';
   } else if (inverso) {
     /* parado en la posición afectada: qué le hace la otra */
     dice = esCierre(efecto) ? 'deja sin uso la ' + RED.ids[hacia]
@@ -309,7 +482,8 @@ function fila(desde: number, hacia: number, efecto: Efecto, maxCat: number, regl
   }
   if (E15IDX.includes(desde) && E15IDX.includes(hacia)) porque = 'es el mismo puesto E15: ' + porque;
   b.innerHTML = `<b>${esc(RED.ids[otra])}</b><span>${esc(dice)}</span><small>${esc(porque)}</small>`;
-  b.onclick = () => { irA(PX[otra], PY[otra], Math.max(CAM.k, 1), 420); };
+  b.onclick = () => { hojaEn('media'); const l = libre(), k = Math.max(CAM.k, EST.vista === 'real' ? 0.6 : 0.9);
+    irA(PX[otra] + (CAM.vw / 2 - (l.x0 + l.x1) / 2) / k, PY[otra] + (CAM.vh / 2 - (l.y0 + l.y1) / 2) / k, k, 420); };
   return b;
 }
 
@@ -358,7 +532,7 @@ function pintarAvion(): void {
       b.className = 'avionItem' + (EST.modelo === m ? ' on' : '');
       const c = RED.catDeModelo.get(m)!;
       const nom = NOMBRE_MODELO[m];
-      b.innerHTML = `<b>${esc(nom ? nom : m)}</b><small>${nom ? esc(m) + ' · ' : ''}cat. ${CATS[c]} · ${FLOTA.enverg[m] || FLOTA.acft[m]?.b || '?'} m</small>`;
+      b.innerHTML = `<b>${esc(nom ? nom : m)}</b><small>${nom ? esc(m) + ' · ' : ''}cat. ${CATS[c]} · ${String(FLOTA.enverg[m] || FLOTA.acft[m]?.b || '?').replace('.', ',')}&nbsp;m</small>`;
       b.onclick = () => { elegirAvion(m, -1); };
       cont.append(b);
     }
@@ -392,6 +566,7 @@ function abrir(id: string, si: boolean): void {
   const b = { menu: 'btnMenu', avion: 'btnAvion' }[id];
   if (b) $(b).classList.toggle('on', si && id !== 'avion' ? true : si && hayAvion() ? true : si);
   document.body.classList.toggle('conPanel', !oculto('avion') || !oculto('reglas'));
+  document.body.classList.toggle('conMenu', !oculto('menu') || !oculto('e15'));
 }
 
 function conectarInterfaz(): void {
@@ -407,10 +582,11 @@ function conectarInterfaz(): void {
 
   $('btnVista').onclick = () => {
     EST.vista = EST.vista === 'real' ? 'esquema' : 'real';
-    $('btnVista').textContent = EST.vista === 'real' ? '🛰' : '▦';
+    vistaEnBoton();
     aplicarVista();
+    encenderFoto(encendida);
     $('fondo').style.display = EST.vista === 'real' ? '' : 'none';
-    encuadrar(0, 0, MUNDO.w, MUNDO.h, 20, 300);
+    if (EST.seleccion.size) enfocar(true, 0); else irSector(sectorActual, 0);
     if (window.__fondoCam) window.__fondoCam();
     marcarSucio();
   };
@@ -420,8 +596,9 @@ function conectarInterfaz(): void {
       (EST.capas as Record<string, boolean>)[c.dataset.capa!] = c.checked;
       invalidarFija();
       if (c.dataset.capa === 'fondo') {
-        encenderSatelite(c.checked);
-        txt('satEstado', c.checked ? 'Se van bajando las imágenes de lo que vas mirando.' : '');
+        encenderFoto(c.checked);
+        guardaPref('foto', c.checked ? '1' : '');
+        txt('satEstado', c.checked ? 'Se va bajando la foto de lo que vas mirando.' + (EST.vista === 'real' ? '' : ' Se ve en el mapa real.') : '');
       }
       marcarSucio();
     };
@@ -430,14 +607,11 @@ function conectarInterfaz(): void {
   $('miBajarSat').onclick = async () => {
     if (bajando) return;
     const chk = document.querySelector<HTMLInputElement>('[data-capa=fondo]')!;
-    if (!chk.checked) { chk.checked = true; EST.capas.fondo = true; encenderSatelite(true); marcarSucio(); }
+    if (!chk.checked) { chk.checked = true; EST.capas.fondo = true; encenderFoto(true); guardaPref('foto', '1'); marcarSucio(); }
     bajando = true;
-    await precargarTeselas(
-      (hechas, total) => txt('satEstado', 'Bajando ' + hechas + ' de ' + total + ' imágenes…'),
-      () => false,
-    );
+    const bien = await precargarFoto((hechas, total) => txt('satEstado', 'Bajando ' + hechas + ' de ' + total + ' imágenes…'));
     bajando = false;
-    txt('satEstado', 'Foto satelital completa: moverse por el mapa ya no pide nada.');
+    txt('satEstado', bien ? 'Foto lista para todo el aeropuerto.' : 'Algunas imágenes no llegaron; se piden otra vez cuando las mires.');
   };
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>('#segTamano button')))
     b.onclick = () => {
@@ -481,11 +655,16 @@ function conectarInterfaz(): void {
     EST.seleccion.clear();
     EST.seleccion.add(p);
     tras();
-    irA(PX[p], PY[p], Math.max(CAM.k, 1.2), 450);
+    enfocar(true);
+    sugerir('');
     buscar.blur();
   };
-  buscar.oninput = ir;
+  buscar.oninput = () => sugerir(buscar.value);
+  buscar.onfocus = () => { buscar.select(); };
+  buscar.onblur = () => { setTimeout(() => sugerir(''), 200); };
   buscar.onkeydown = (e) => { if ((e as KeyboardEvent).key === 'Enter') ir(); };
+  irDeBusqueda = (id) => { buscar.value = id; ir(); };
   conectarReglas();
+  conectarCelular();
   pintarAvion();
 }

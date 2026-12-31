@@ -46,6 +46,8 @@ interface Red {
   /** Bits de categoría de la PRIMERA letra de cada grupo de la condición: es el
       camino «quizá», cuando se conoce la categoría pero no el modelo exacto. */
   rGrpCatCond: Uint8Array;
+  /** Bits de los grupos de cada tamaño que admite la posición (posición × 5 + tamaño). */
+  grupoCat: Uint16Array;
   /** 1 si la condición es ANY. */
   rAny: Uint8Array;
   rEfecto: Uint8Array;
@@ -119,6 +121,10 @@ function compilarRed(d: DatosCrudos): Red {
     }
   }
 
+  const grupoCat = new Uint16Array(n * 5);
+  for (let i = 0; i < n; i++)
+    for (const g of d.positions[ids[i]].groups || GRUPOS) { const c = catIdx(g[0]); if (c >= 0) grupoCat[i * 5 + c] |= bitGrupo(g); }
+
   /* reglas */
   const rs = d.rules.filter((r) => indice.has(r.source) && indice.has(r.target));
   const m = rs.length;
@@ -130,6 +136,7 @@ function compilarRed(d: DatosCrudos): Red {
     rCatCond: new Uint8Array(m),
     rGrpCond: new Uint16Array(m),
     rGrpCatCond: new Uint8Array(m),
+    grupoCat,
     rAny: new Uint8Array(m),
     rEfecto: new Uint8Array(m),
     rMaxCat: new Uint8Array(m),
@@ -250,7 +257,7 @@ function afectadasDe(psn: number, cat: number, modelo: string | null, salida: Af
         if (RED.rGrpCond[k] & mgMask) activa = true;
       } else if (RED.rGrpCatCond[k] & bc) {
         activa = true;
-        quiza = true;
+        quiza = (RED.grupoCat[psn * 5 + cat] & ~RED.rGrpCond[k]) !== 0;
       }
     }
     if (!activa) continue;

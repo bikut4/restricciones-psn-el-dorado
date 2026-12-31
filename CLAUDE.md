@@ -65,3 +65,14 @@ Antes de dar algo por terminado: `armar` y `probar`, y que `probar` diga **TODO 
   de inicio de ese repositorio (mismo localStorage, clave `psn_v96_estilo`); aquí solo queda el botón
   claro / oscuro (`psn_theme_eldorado_v27`). Si cambias `estilo.js`, cámbialo en los tres repositorios.
 - Las variables de `estilos.css` (`--tinta`, `--papel`, `--acento`…) apuntan a las del manual al final de la hoja.
+
+## Celular primero (dic 2026)
+
+- `src/ui/90-app.ts`, sección «celular»: sectores (`SECTORES`, `irSector`), hoja en tres alturas (`hojaEn`: baja / media / alta, se arrastra
+  desde `#hojaAgarre`), `libre()` = lo que la hoja y las barras dejan libre y `enfocar()` = la elegida y las que afecta, dentro de ese espacio.
+  Preferencias en `psn_estudio_*` (sector y foto). Al final de `estilos.css` están las reglas de teléfono de pie y de lado.
+- Foto: `src/ui/50-fondo.ts` lee los cuadros de la página publicada del mapa grande (`simulacion/piso/`), **solo si el usuario la enciende**.
+  `datos/piso.json` (índice, puentes recogidos y puntos de parada) sale de `python3 -I herramientas/piso.py <carpeta del mapa grande>`:
+  córrelo si allá cambia la foto.
+- Las G: `SALIDAS` en `10-estado.ts` (por la G6 o por la G4) sale de los textos `MOVE:` de las reglas. El trazado sobre el mapa es guía.
+- `datos/fuente/` es copia de `data/{emb,reglas,geo_mapa}.json` del mapa grande: si cambian allá las reglas, cópialos y corre `exportar.py`.

@@ -69,6 +69,13 @@ function compilarRed(d) {
                 catDeModelo.set(m, c);
         }
     }
+    const grupoCat = new Uint16Array(n * 5);
+    for (let i = 0; i < n; i++)
+        for (const g of d.positions[ids[i]].groups || GRUPOS) {
+            const c = catIdx(g[0]);
+            if (c >= 0)
+                grupoCat[i * 5 + c] |= bitGrupo(g);
+        }
     /* reglas */
     const rs = d.rules.filter((r) => indice.has(r.source) && indice.has(r.target));
     const m = rs.length;
@@ -80,6 +87,7 @@ function compilarRed(d) {
         rCatCond: new Uint8Array(m),
         rGrpCond: new Uint16Array(m),
         rGrpCatCond: new Uint8Array(m),
+        grupoCat,
         rAny: new Uint8Array(m),
         rEfecto: new Uint8Array(m),
         rMaxCat: new Uint8Array(m),
@@ -208,7 +216,7 @@ function afectadasDe(psn, cat, modelo, salida) {
             }
             else if (RED.rGrpCatCond[k] & bc) {
                 activa = true;
-                quiza = true;
+                quiza = (RED.grupoCat[psn * 5 + cat] & ~RED.rGrpCond[k]) !== 0;
             }
         }
         if (!activa)
@@ -329,6 +337,21 @@ const EST = {
 };
 /** Resultado del motor para la selección actual, recalculado solo cuando cambia. */
 const AFECTADAS = new Map();
+/** Combinaciones que dejan una G sin poder moverse ni remolcarse: las mismas del mapa grande (`computeAllAffected`). */
+const G_QUIETA = [
+    [['G6'], ['G2']], [['G5'], ['G3']], [['G7', 'G9'], ['G8']], [['G4', 'G6'], ['G2', 'G3', 'G5', 'G7', 'G8', 'G9']],
+    [['G6', 'G7'], ['G3', 'G5', 'G8', 'G9']], [['G6', 'G9'], ['G3', 'G5']],
+];
+const SALIDAS = new Map();
+function salidaDe(k) {
+    const t = RED.rEfeTxt[k];
+    if (!/^MOVE:/i.test(t))
+        return null;
+    return { der: !/(ocupa|cierra|condiciona)[^;.]*(derecha|por G6)/i.test(t), izq: !/(bloquea|cierra|condiciona)[^;.]*(abajo|por G4)/i.test(t) };
+}
+function fraseSalida(q) {
+    return q.der && q.izq ? 'sale solo por la G6 o por la G4' : q.der ? 'solo sale por la G6, hacia la derecha' : q.izq ? 'solo sale por la G4, hacia abajo' : 'no se puede mover ni remolcar';
+}
 /** Posiciones donde cabe el avión elegido. */
 const CABEN = new Set();
 let afectadasFirma = '';
@@ -359,6 +382,15 @@ function recalcular() {
     if (typeof marcarE15 === 'function')
         marcarE15();
     AFECTADAS.clear();
+    SALIDAS.clear();
+    for (const p of EST.seleccion)
+        for (let i = RED.rDesdeOff[p]; i < RED.rDesdeOff[p + 1]; i++) {
+            const k = RED.rDesde[i], q = salidaDe(k), d = RED.rDestino[k];
+            if (!q || d === p || EST.seleccion.has(d))
+                continue;
+            const a = SALIDAS.get(d);
+            SALIDAS.set(d, a ? { der: a.der && q.der, izq: a.izq && q.izq } : q);
+        }
     const salida = [];
     for (const p of EST.seleccion) {
         const cat = hayAvion() && cabe(p, catDeTrabajo(p)) ? catDeTrabajo(p) : catAsumida(p);
@@ -373,6 +405,19 @@ function recalcular() {
             if (!ya || (ya.efecto !== 1 /* Efecto.Cerrada */ && a.efecto === 1 /* Efecto.Cerrada */))
                 AFECTADAS.set(a.psn, { ...a });
         }
+    }
+    /* las G: quién queda quieta, y la G4 con la G6 ocupada, que solo sale hacia abajo */
+    const ps = (l) => l.map((x) => RED.indice.get(x));
+    for (const [con, L] of G_QUIETA)
+        if (ps(con).every((p) => EST.seleccion.has(p)))
+            for (const d of ps(L))
+                if (!EST.seleccion.has(d))
+                    SALIDAS.set(d, { der: false, izq: false, por: con.length > 1 ? 'mientras la ' + con.join(' y la ') + ' estén ocupadas' : '' });
+    const [g4, g6] = ps(['G4', 'G6']);
+    if (EST.seleccion.has(g6) && !EST.seleccion.has(g4)) {
+        SALIDAS.set(g4, { der: false, izq: true });
+        if (!AFECTADAS.has(g4))
+            AFECTADAS.set(g4, { psn: g4, efecto: 4 /* Efecto.Movimiento */, maxCat: 4, origen: g6, regla: RED.rDesde[RED.rDesdeOff[g6]] });
     }
 }
 
@@ -737,10 +782,11 @@ function pintar() {
     if (EST.vista === 'real') {
         if (EST.capas.plataformas)
             dibujarPlataformas(v);
-        if (EST.capas.edificios)
+        if (EST.capas.edificios && !EST.capas.fondo)
             dibujarEdificios(v);
-        if (EST.capas.pistas)
+        if (EST.capas.pistas && !EST.capas.fondo)
             dibujarPistas(v);
+        dibujarMarcas(v);
     }
     else {
         dibujarZonas(v);
@@ -756,6 +802,8 @@ function dibujarPlataformas(v) {
     const r = 38 * UPM;
     ctx.globalAlpha = EST.capas.fondo ? 0.3 : 0.9;
     for (let p = 0; p < RED.n; p++) {
+        if (EST.capas.fondo && !/^G/.test(RED.ids[p]))
+            continue; /* la foto ya trae el piso; solo le falta la esquina de las G */
         if (!visible(v, PX[p], PY[p], r))
             continue;
         ctx.beginPath();
@@ -807,6 +855,71 @@ function dibujarEdificios(v) {
     }
     ctx.globalAlpha = 1;
 }
+/** Puentes de embarque, siempre recogidos, y puntos de parada pintados (los mismos del mapa grande). */
+function dibujarMarcas(v) {
+    const k = CAM.k, S = UPM;
+    if (k > 0.1) {
+        ctx.lineWidth = Math.min(1.2, k * 1.6) / k;
+        ctx.strokeStyle = '#4b5560';
+        ctx.lineCap = 'butt';
+        ctx.fillStyle = '#c3cad1';
+        for (const q of PISO.br) {
+            ctx.beginPath();
+            q.forEach(([x, y], i) => i ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S));
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+        }
+        for (const [a, b, c, d] of PISO.pu) {
+            if (!visible(v, a * S, b * S, 40 * S))
+                continue;
+            const l = Math.hypot(c - a, d - b);
+            ctx.save();
+            ctx.translate(a * S, b * S);
+            ctx.rotate(Math.atan2(d - b, c - a));
+            ctx.scale(S, S);
+            ctx.lineWidth /= S;
+            ctx.beginPath();
+            ctx.rect(0, -1.55, l, 3.1);
+            ctx.fillStyle = '#c3cad1';
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.rect(l - 0.6, -2.1, 4, 4.2);
+            ctx.fillStyle = '#e4e8ec';
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(0, 0, 2.3, 0, 6.2832);
+            ctx.fillStyle = '#aab3bc';
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+        }
+    }
+    if (k > 0.55 && !EST.moviendo) {
+        ctx.beginPath();
+        for (const id in PISO.ma) {
+            const [x, y, h, t] = PISO.ma[id];
+            if (!visible(v, x * S, y * S, 60 * S))
+                continue;
+            const c = Math.cos(h * Math.PI / 180), s = Math.sin(h * Math.PI / 180);
+            for (const m of t) {
+                const px = x + c * m, py = y + s * m;
+                ctx.moveTo((px + s * 2.3) * S, (py - c * 2.3) * S);
+                ctx.lineTo((px - s * 2.3) * S, (py + c * 2.3) * S);
+            }
+        }
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#1c1d1e';
+        ctx.lineWidth = 3 / k;
+        ctx.stroke();
+        ctx.strokeStyle = '#f2b51d';
+        ctx.lineWidth = 1.6 / k;
+        ctx.stroke();
+    }
+    ctx.lineCap = 'round';
+}
 function dibujarZonas(v) {
     ctx.lineWidth = 2 / CAM.k;
     for (const z of ESQ.zonas) {
@@ -826,10 +939,13 @@ function dibujarZonas(v) {
 }
 /** Líneas de la posición elegida a cada vecina que cierra o limita. */
 function dibujarEnlaces(v) {
+    dibujarSalidas();
     if (!AFECTADAS.size)
         return;
     ctx.lineWidth = 5 / CAM.k;
     for (const [psn, a] of AFECTADAS) {
+        if (SALIDAS.has(psn))
+            continue; /* las G muestran su salida, no una línea hacia la que estorba */
         const ox = PX[a.origen], oy = PY[a.origen], tx = PX[psn], ty = PY[psn];
         if (!visible(v, (ox + tx) / 2, (oy + ty) / 2, Math.abs(ox - tx) / 2 + Math.abs(oy - ty) / 2))
             continue;
@@ -842,10 +958,68 @@ function dibujarEnlaces(v) {
     }
     ctx.globalAlpha = 1;
 }
+/** La calle entre las dos filas de las G y sus dos salidas, sobre el mapa real (trazado guía: no hay plano público con los ejes). */
+const G_DER = [[1728, 920], [1775, 926], [1812, 892], [1850, 862], [1905, 894], [2040, 998]];
+const G_EJE = [[1394, 886], [1470, 872], [1550, 897], [1640, 930], [1728, 920]];
+const G_IZQ = [[1394, 886], [1372, 930], [1354, 1004], [1308, 996], [1249, 1012], [1200, 1062], [1150, 1110]];
+const hayG = () => [...EST.seleccion].some((p) => /^G[2-9]$/.test(RED.ids[p]));
+function dibujarSalidas() {
+    if (EST.vista !== 'real' || !hayG())
+        return;
+    const linea = (P) => { ctx.beginPath(); P.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); };
+    const S = [...EST.seleccion].map((p) => RED.ids[p]), V = [...SALIDAS.values()];
+    const libreDer = !S.includes('G6') && (!V.length || V.some((q) => q.der)), libreIzq = !S.includes('G4') && (!V.length || V.some((q) => q.izq));
+    ctx.lineWidth = Math.max(9, 4 / CAM.k);
+    ctx.strokeStyle = COLOR.avionLimitado;
+    ctx.globalAlpha = 0.35;
+    linea(G_EJE);
+    ctx.globalAlpha = 0.9;
+    for (const [P, si, t] of [[G_DER, libreDer, 'Salida por G6'], [G_IZQ, libreIzq, 'Salida por G4']]) {
+        ctx.strokeStyle = si ? COLOR.avionElegido : COLOR.avionCerrado;
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.setLineDash(si ? [] : [16, 14]);
+        linea(P);
+        ctx.setLineDash([]);
+        const [x, y] = P[P.length - 1], [a, b] = P[P.length - 2], h = 15 / CAM.k;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.atan2(y - b, x - a));
+        ctx.beginPath();
+        if (si) {
+            ctx.moveTo(h, 0);
+            ctx.lineTo(-h * 0.6, -h * 0.8);
+            ctx.lineTo(-h * 0.6, h * 0.8);
+            ctx.closePath();
+            ctx.fill();
+        }
+        else {
+            ctx.moveTo(-h / 2, -h / 2);
+            ctx.lineTo(h / 2, h / 2);
+            ctx.moveTo(h / 2, -h / 2);
+            ctx.lineTo(-h / 2, h / 2);
+            ctx.stroke();
+        }
+        ctx.restore();
+        if (EST.moviendo)
+            continue;
+        ctx.font = `800 ${13 / CAM.k}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 5 / CAM.k;
+        ctx.strokeStyle = COLOR.textoHalo;
+        const tx = t + (si ? ' ✓' : ' ✕'), yy = y + 26 / CAM.k, m = CAM.vw / 2 / CAM.k - 62 / CAM.k, xx = Math.max(CAM.cx - m, Math.min(CAM.cx + m, x));
+        ctx.strokeText(tx, xx, yy);
+        ctx.fillText(tx, xx, yy);
+        ctx.lineWidth = Math.max(9, 4 / CAM.k);
+    }
+    ctx.globalAlpha = 1;
+}
 function colorDe(p) {
     if (EST.seleccion.has(p))
         return COLOR.avionElegido;
-    const a = AFECTADAS.get(p);
+    const a = AFECTADAS.get(p), q = SALIDAS.get(p);
+    if (q && !q.der && !q.izq)
+        return COLOR.avionCerrado;
     if (a)
         return a.efecto === 1 /* Efecto.Cerrada */ || a.efecto === 5 /* Efecto.CerradaCondicional */ ? COLOR.avionCerrado : COLOR.avionLimitado;
     return RED.esContacto[p] ? COLOR.avion : COLOR.avionRemoto;
@@ -900,7 +1074,7 @@ function dibujarAviones(v) {
     }
 }
 function dibujarRotulos(v) {
-    const px = 17 / CAM.k;
+    const px = (CAM.vw < 700 ? 15 : 17) / CAM.k;
     if (px > 120)
         return; /* tan lejos que no se leería */
     ctx.font = `800 ${px}px system-ui, sans-serif`;
@@ -913,18 +1087,40 @@ function dibujarRotulos(v) {
     /* la E15 se rotula con la variante elegida, o solo «E15» si no hay ninguna */
     const e15Elegidas = E15IDX.filter((q) => EST.seleccion.has(q)).map((q) => RED.ids[q]);
     const rotuloE15 = e15Elegidas.length ? e15Elegidas.join(' + ') : 'E15';
-    for (let p = 0; p < RED.n; p++) {
+    /* primero las elegidas y las afectadas; un número que se montaría sobre otro no se escribe */
+    const orden = [...EST.seleccion, ...AFECTADAS.keys()], ya = new Set(orden), puestosR = [];
+    for (let p = 0; p < RED.n; p++)
+        if (!ya.has(p))
+            orden.push(p);
+    for (const p of orden) {
         if (OCULTA[p])
             continue;
         const y = PY[p] + 30 * UPM;
         if (!visible(v, PX[p], y, 40 * UPM))
             continue;
         const t = E15IDX.includes(p) ? rotuloE15 : RED.ids[p];
+        const an = t.length * px * 0.62, al = px * 0.95;
+        let choca = false;
+        for (let i = 0; i < puestosR.length && !choca; i += 3)
+            choca = Math.abs(puestosR[i] - PX[p]) < (puestosR[i + 2] + an) / 2 && Math.abs(puestosR[i + 1] - y) < al;
+        if (choca)
+            continue;
+        puestosR.push(PX[p], y, an);
         ctx.strokeText(t, PX[p], y);
         /* el número de la posición elegida va en verde, como el avión */
         const elegida = EST.seleccion.has(p) || (E15IDX.includes(p) && e15Elegidas.length > 0);
         ctx.fillStyle = elegida ? COLOR.avionElegido : COLOR.texto;
         ctx.fillText(t, PX[p], y);
+        const q = SALIDAS.get(p);
+        if (q && !(q.der && q.izq)) {
+            const s = q.der ? 'por G6 →' : q.izq ? 'por G4 ↙' : 'no se mueve', yy = y + px * 1.05;
+            ctx.font = `800 ${px * 0.8}px system-ui, sans-serif`;
+            ctx.strokeText(s, PX[p], yy);
+            ctx.fillStyle = q.der || q.izq ? COLOR.avionLimitado : COLOR.avionCerrado;
+            ctx.fillText(s, PX[p], yy);
+            ctx.font = `800 ${px}px system-ui, sans-serif`;
+            puestosR.push(PX[p], yy, s.length * px * 0.5);
+        }
     }
 }
 /** Qué posición hay bajo un punto de la pantalla. */
@@ -936,7 +1132,7 @@ function posicionEn(sx, sy) {
             continue;
         const dx = wx - PX[p], dy = wy - PY[p];
         const d = dx * dx + dy * dy;
-        const r = 26 * UPM;
+        const r = Math.max(26 * UPM, 24 / CAM.k); /* con el mapa lejos, el dedo sigue teniendo dónde tocar */
         if (d < r * r && d < mejorD) {
             mejorD = d;
             mejor = p;
@@ -954,6 +1150,38 @@ const punteros = new Map();
 let abajo = null;
 let pellizco = null;
 let soltarTimer = 0;
+/** Velocidad del arrastre (px por ms), para que el mapa siga un poco al soltar. */
+let vel = { x: 0, y: 0, t: 0 };
+let toque = { x: 0, y: 0, t: 0 };
+function impulso() {
+    if (performance.now() - vel.t > 60 || Math.hypot(vel.x, vel.y) < 0.25 || matchMedia('(prefers-reduced-motion:reduce)').matches)
+        return;
+    let ant = performance.now(), x = vel.x, y = vel.y;
+    moviendo(true);
+    const paso = (a) => {
+        const dt = Math.min(40, a - ant);
+        ant = a;
+        CAM.cx -= (x * dt) / CAM.k;
+        CAM.cy -= (y * dt) / CAM.k;
+        const f = Math.exp(-dt / 210);
+        x *= f;
+        y *= f;
+        enBordes();
+        marcarSucio();
+        if (window.__fondoCam)
+            window.__fondoCam();
+        if (Math.hypot(x, y) > 0.02)
+            animacion = requestAnimationFrame(paso);
+        else
+            moviendo(false);
+    };
+    animacion = requestAnimationFrame(paso);
+}
+/** El mapa no se deja perder fuera de la pantalla. */
+function enBordes() {
+    CAM.cx = Math.max(0, Math.min(MUNDO.w, CAM.cx));
+    CAM.cy = Math.max(0, Math.min(MUNDO.h, CAM.cy));
+}
 function moviendo(on) {
     clearTimeout(soltarTimer);
     if (on) {
@@ -993,10 +1221,20 @@ function irA(cx, cy, k, ms = 420) {
     cancelAnimationFrame(animacion);
     if (!isFinite(cx) || !isFinite(cy) || !(k > 0))
         return;
+    if (!(ms > 0)) {
+        CAM.cx = cx;
+        CAM.cy = cy;
+        CAM.k = k;
+        moviendo(false);
+        marcarSucio();
+        if (window.__fondoCam)
+            window.__fondoCam();
+        return;
+    }
     const s = { cx: CAM.cx, cy: CAM.cy, k: CAM.k }, t0 = performance.now();
     moviendo(true);
     const paso = (ahora) => {
-        const u = Math.min(1, (ahora - t0) / ms);
+        const u = Math.max(0, Math.min(1, (ahora - t0) / ms));
         const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
         CAM.cx = s.cx + (cx - s.cx) * e;
         CAM.cy = s.cy + (cy - s.cy) * e;
@@ -1016,6 +1254,7 @@ function conectarGestos(el, alTocar) {
         el.setPointerCapture(e.pointerId);
         punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
         cancelAnimationFrame(animacion);
+        vel = { x: 0, y: 0, t: 0 };
         if (punteros.size === 1) {
             abajo = { x: e.clientX, y: e.clientY, psn: posicionEn(e.clientX, e.clientY), movido: false };
         }
@@ -1042,6 +1281,9 @@ function conectarGestos(el, alTocar) {
                 return;
             CAM.cx -= dx / CAM.k;
             CAM.cy -= dy / CAM.k;
+            const ah = performance.now(), dt = Math.max(4, ah - (vel.t || ah - 16));
+            vel = { x: vel.x * 0.6 + (dx / dt) * 0.4, y: vel.y * 0.6 + (dy / dt) * 0.4, t: ah };
+            enBordes();
             moviendo(true);
             marcarSucio();
             if (window.__fondoCam)
@@ -1062,12 +1304,27 @@ function conectarGestos(el, alTocar) {
     const fin = (e, cancelado) => {
         if (punteros.size === 1 && abajo && !abajo.movido && !cancelado && abajo.psn >= 0)
             alTocar(abajo.psn);
+        else if (punteros.size === 1 && abajo && !abajo.movido && !cancelado) { /* doble toque en un sitio vacío: acercar */
+            const ah = performance.now();
+            if (ah - toque.t < 320 && Math.hypot(e.clientX - toque.x, e.clientY - toque.y) < 30) {
+                const [wx, wy] = aMundo(e.clientX, e.clientY), k2 = limitarK(CAM.k * 1.9);
+                irA(wx - (e.clientX - CAM.vw / 2) / k2, wy - (e.clientY - CAM.vh / 2) / k2, k2, 260);
+                toque.t = 0;
+                punteros.delete(e.pointerId);
+                abajo = null;
+                return;
+            }
+            toque = { x: e.clientX, y: e.clientY, t: ah };
+        }
+        const tira = punteros.size === 1 && !!abajo && abajo.movido && !cancelado && !pellizco;
         punteros.delete(e.pointerId);
         if (punteros.size < 2)
             pellizco = null;
         if (!punteros.size) {
             abajo = null;
             moviendo(false);
+            if (tira)
+                impulso();
         }
     };
     el.addEventListener('pointerup', (e) => fin(e, false));
@@ -1079,303 +1336,131 @@ function conectarGestos(el, alTocar) {
 }
 
 "use strict";
-/* Interfaz · el fondo satelital.
+/* Interfaz · la foto aérea del fondo.
 
-   Vive fuera del lienzo, en su propia capa, y se mueve con una sola transformación que el
-   navegador resuelve en la tarjeta gráfica.  Las imágenes se bajan TODAS al principio, en
-   la pantalla de carga, y se quedan en memoria: moverse por el mapa no vuelve a pedir nada. */
-const CIRCUNF = 40075016.686;
-const Z_MIN = 13;
-const Z_MAX = 17;
+   La misma del mapa grande: ortoimagen Bogotá 2025 de IDECA (CC BY 4.0) ya sin aviones, equipos ni puentes extendidos, con los
+   puntos de parada a la vista.  No se copia aquí: se lee de la página publicada de ese mapa (carpeta simulacion/piso/).
+   Vive fuera del lienzo, en su propia capa, y se mueve con una sola transformación.
+   - `n0`  todo el aeropuerto a 2 m por punto
+   - `a`   cuadros de 256 m a 25 cm;  `b` cuadros de 64 m a 8 cm, solo plataformas
+   Arranca APAGADA: esta aplicación responde con el mapa de vectores y no pide nada a la red al abrir. */
+let PISO;
 let capaFondo;
-/** Un grupo por nivel de acercamiento; se guardan todos, no se destruyen. */
-const grupos = new Map();
-/** Todas las teselas ya pedidas, de cualquier nivel. */
-const teselas = new Map();
-const fallidas = new Set();
-/** Las que están colgadas en la página ahora mismo; el resto vive en memoria. */
-const colgadas = new Set();
-let zActual = -1;
+let encendida = false;
 let temporizador = 0;
-/* Arranca APAGADO: esta aplicación responde con el mapa de vectores, que ya va dentro
-   del archivo.  La foto satelital es un gusto, no un requisito, y se pide solo si el
-   usuario la enciende. */
-let FONDO = 'none';
-let opacidadFondo = 100;
-const urlTesela = (z, x, y) => FONDO === 'sat'
-    ? `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
-    : `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
-const lonDeTx = (x, z) => (x / Math.pow(2, z)) * 360 - 180;
-const latDeTy = (y, z) => {
-    const n = Math.PI - (2 * Math.PI * y) / Math.pow(2, z);
-    return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-};
-const txDeLon = (lon, z) => ((lon + 180) / 360) * Math.pow(2, z);
-const tyDeLat = (lat, z) => {
-    const r = (lat * Math.PI) / 180;
-    return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * Math.pow(2, z);
-};
-const aLatLon = (x, y) => ({
-    lat: GEO.lat0 + (GEO.NMAX - y / GEO.S) / GEO.KY,
-    lon: GEO.lon0 + (x / GEO.S + GEO.EMIN) / GEO.KX,
-});
-const aMundoLL = (lat, lon) => ({
-    x: ((lon - GEO.lon0) * GEO.KX - GEO.EMIN) * GEO.S,
-    y: (GEO.NMAX - (lat - GEO.lat0) * GEO.KY) * GEO.S,
-});
-function iniciarFondo(el) {
+const LADO = { a: 512, b: 128 };
+const hayCuadro = { a: new Set(), b: new Set() };
+const puestos = { a: new Map(), b: new Map() };
+const fallidos = new Map();
+let general = null;
+let avisoFallo = null;
+const baseFoto = () => (/\.github\.io$/.test(location.hostname) ? '' : 'https://bikut4.github.io') +
+    '/mapa-psn-el-dorado-ocupacion/simulacion/piso/';
+const urlCuadro = (n) => baseFoto() + n + '.webp?v=' + PISO.v;
+function iniciarFondo(el, p) {
+    PISO = p;
     capaFondo = el;
+    for (const k of ['a', 'b'])
+        for (const [x, y] of p[k])
+            hayCuadro[k].add(x + '_' + y);
     window.__fondoCam = () => {
-        if (EST.vista !== 'real' || FONDO === 'none')
+        if (EST.vista !== 'real' || !encendida)
             return;
         capaFondo.style.transform =
             `translate3d(${CAM.vw / 2 - CAM.cx * CAM.k}px,${CAM.vh / 2 - CAM.cy * CAM.k}px,0) scale(${CAM.k})`;
         clearTimeout(temporizador);
-        temporizador = window.setTimeout(ponerTeselas, 60);
+        temporizador = window.setTimeout(ponerCuadros, 90);
     };
 }
-function grupoDe(z) {
-    let g = grupos.get(z);
-    if (!g) {
-        g = document.createElement('div');
-        g.style.cssText = 'position:absolute;left:0;top:0;display:none';
-        capaFondo.append(g);
-        grupos.set(z, g);
+function cuadro_(n, x, y, w, h, z) {
+    const i = document.createElement('img');
+    i.alt = '';
+    i.decoding = 'async';
+    i.style.cssText = `position:absolute;z-index:${z};left:${x - 0.1}px;top:${y - 0.1}px;width:${w + 0.2}px;height:${h + 0.2}px`;
+    i.src = urlCuadro(n);
+    return i;
+}
+function ponerCuadros() {
+    if (EST.vista !== 'real' || !encendida)
+        return;
+    if (!general) {
+        general = cuadro_('n0', 512, 0, 11264, 7680, 1);
+        general.onerror = () => {
+            general?.remove();
+            general = null;
+            if (avisoFallo)
+                avisoFallo('No se pudo traer la foto. El mapa funciona igual sin ella.');
+            setTimeout(ponerCuadros, 20000);
+        };
+        capaFondo.append(general);
     }
-    return g;
+    const q = CAM.k * Math.min(2, window.devicePixelRatio || 1);
+    capaCuadros('a', q > 0.42);
+    capaCuadros('b', q > 2.1);
 }
-/** Crea la imagen de una tesela si todavía no existe.  Devuelve null si ya falló antes. */
-function asegurarTesela(z, tx, ty) {
-    const clave = `${z}/${tx}/${ty}`;
-    const ya = teselas.get(clave);
-    if (ya)
-        return ya;
-    if (fallidas.has(clave))
-        return null;
-    const A = aMundoLL(latDeTy(ty, z), lonDeTx(tx, z));
-    const B = aMundoLL(latDeTy(ty + 1, z), lonDeTx(tx + 1, z));
-    const im = document.createElement('img');
-    im.decoding = 'async';
-    im.alt = '';
-    im.style.cssText = `position:absolute;left:${A.x - 0.5}px;top:${A.y - 0.5}px;width:${B.x - A.x + 1}px;height:${B.y - A.y + 1}px`;
-    im.addEventListener('error', () => { im.remove(); teselas.delete(clave); fallidas.add(clave); });
-    im.src = urlTesela(z, tx, ty);
-    /* se queda en memoria, pero fuera de la página: solo se cuelgan las que se ven.
-       Tener 200 imágenes colgadas obliga al navegador a mantener una capa enorme. */
-    teselas.set(clave, im);
-    return im;
-}
-/** Nivel de acercamiento que corresponde a la cámara actual. */
-function nivelPara(k) {
-    const z = Math.round(Math.log2((CIRCUNF * Math.cos((GEO.lat0 * Math.PI) / 180) * GEO.S * k) / 256) + 0.4);
-    return Math.max(Z_MIN, Math.min(Z_MAX, z));
-}
-function ponerTeselas() {
-    if (EST.vista !== 'real' || FONDO === 'none' || !EST.capas.fondo) {
-        for (const g of grupos.values())
-            g.style.display = 'none';
+/** Pone los cuadros que se ven, primero los del centro, y quita los que quedaron lejos. */
+function capaCuadros(k, van) {
+    const M = puestos[k], L = LADO[k];
+    if (!van) {
+        for (const i of M.values())
+            i.remove();
+        M.clear();
         return;
     }
-    const z = nivelPara(CAM.k);
-    if (z !== zActual) {
-        for (const [zz, g] of grupos)
-            g.style.display = zz === z ? '' : 'none';
-        zActual = z;
-    }
-    const nw = aLatLon(CAM.cx - CAM.vw / 2 / CAM.k, CAM.cy - CAM.vh / 2 / CAM.k);
-    const se = aLatLon(CAM.cx + CAM.vw / 2 / CAM.k, CAM.cy + CAM.vh / 2 / CAM.k);
-    const x0 = Math.floor(txDeLon(nw.lon, z)) - 1, x1 = Math.floor(txDeLon(se.lon, z)) + 1;
-    const y0 = Math.floor(tyDeLat(nw.lat, z)) - 1, y1 = Math.floor(tyDeLat(se.lat, z)) + 1;
-    const quieren = new Set();
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 160)
-        for (let ty = y0; ty <= y1; ty++)
-            for (let tx = x0; tx <= x1; tx++) {
-                if (!teselaEnAeropuerto(z, tx, ty))
-                    continue; /* fuera del aeropuerto no se pide */
-                const im = asegurarTesela(z, tx, ty);
-                if (!im)
-                    continue;
-                const clave = z + '/' + tx + '/' + ty;
-                quieren.add(clave);
-                if (!colgadas.has(clave)) {
-                    grupoDe(z).append(im);
-                    colgadas.add(clave);
-                }
-            }
-    for (const clave of colgadas)
-        if (!quieren.has(clave)) {
-            teselas.get(clave)?.remove();
-            colgadas.delete(clave);
+    const cw = CAM.vw / CAM.k / 2 + L * 0.3, ch = CAM.vh / CAM.k / 2 + L * 0.3;
+    const x0 = Math.floor((CAM.cx - cw) / L), x1 = Math.floor((CAM.cx + cw) / L);
+    const y0 = Math.floor((CAM.cy - ch) / L), y1 = Math.floor((CAM.cy + ch) / L);
+    for (const [n, i] of M) {
+        const [x, y] = n.split('_').map(Number);
+        if (x < x0 - 1 || x > x1 + 1 || y < y0 - 1 || y > y1 + 1) {
+            i.remove();
+            M.delete(n);
         }
-    capaFondo.style.opacity = String(opacidadFondo / 100);
-    grupoDe(z).style.display = '';
-}
-/* ---------- solo el aeropuerto ----------
-   La foto se pide únicamente dentro del contorno del aeropuerto: pistas, calles,
-   plataformas, edificios y posiciones, con un borde corto.  Los barrios de alrededor
-   no sirven para nada aquí y eran la mayor parte de la descarga. */
-const BORDE_M = 150;
-let CONTORNO = [];
-let CAJA = { x0: 0, y0: 0, x1: 0, y1: 0 };
-/** Envolvente convexa (cadena monótona) de todo lo que es aeropuerto, en coordenadas de mundo. */
-function contornoAeropuerto() {
-    if (CONTORNO.length)
-        return CONTORNO;
-    const pts = [];
-    for (const id in GEO.pos)
-        pts.push([GEO.pos[id].x, GEO.pos[id].y]);
-    for (const k in GEO.rw)
-        pts.push(GEO.rw[k]);
-    for (const t of GEO.taxi)
-        for (const q of t.pts)
-            pts.push(q);
-    for (const b of GEO.blds)
-        for (const q of b.pts)
-            pts.push(q);
-    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const giro = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-    const abajo = [], arriba = [];
-    for (const q of pts) {
-        while (abajo.length >= 2 && giro(abajo[abajo.length - 2], abajo[abajo.length - 1], q) <= 0)
-            abajo.pop();
-        abajo.push(q);
     }
-    for (let i = pts.length - 1; i >= 0; i--) {
-        const q = pts[i];
-        while (arriba.length >= 2 && giro(arriba[arriba.length - 2], arriba[arriba.length - 1], q) <= 0)
-            arriba.pop();
-        arriba.push(q);
+    const faltan = [];
+    for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++) {
+            const n = x + '_' + y;
+            if (hayCuadro[k].has(n) && !M.has(n) && !((fallidos.get(k + n) || 0) > Date.now()))
+                faltan.push([n, x, y, Math.hypot((x + 0.5) * L - CAM.cx, (y + 0.5) * L - CAM.cy)]);
+        }
+    faltan.sort((a, b) => a[3] - b[3]);
+    for (const [n, x, y] of faltan) {
+        const i = cuadro_(k + n, x * L, y * L, L, L, k === 'a' ? 2 : 3);
+        i.onerror = () => { i.remove(); M.delete(n); fallidos.set(k + n, Date.now() + 15000); };
+        capaFondo.append(i);
+        M.set(n, i);
     }
-    CONTORNO = abajo.slice(0, -1).concat(arriba.slice(0, -1));
-    const b = BORDE_M * GEO.S;
-    CAJA = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    for (const [x, y] of CONTORNO) {
-        CAJA.x0 = Math.min(CAJA.x0, x - b);
-        CAJA.y0 = Math.min(CAJA.y0, y - b);
-        CAJA.x1 = Math.max(CAJA.x1, x + b);
-        CAJA.y1 = Math.max(CAJA.y1, y + b);
-    }
-    return CONTORNO;
 }
-/** Distancia de un punto al contorno del aeropuerto; 0 si está adentro. */
-function distanciaAlAeropuerto(x, y) {
-    const c = contornoAeropuerto();
-    if (c.length < 3)
-        return 0;
-    let pos = false, neg = false, mejor = Infinity;
-    for (let i = 0; i < c.length; i++) {
-        const [ax, ay] = c[i], [bx, by] = c[(i + 1) % c.length];
-        const lado = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-        if (lado > 0)
-            pos = true;
-        else if (lado < 0)
-            neg = true;
-        const dx = bx - ax, dy = by - ay;
-        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-        mejor = Math.min(mejor, Math.hypot(x - ax - t * dx, y - ay - t * dy));
-    }
-    return pos && neg ? mejor : 0;
-}
-/** ¿Esta tesela toca el aeropuerto (con su borde)? */
-function teselaEnAeropuerto(z, tx, ty) {
-    const A = aMundoLL(latDeTy(ty, z), lonDeTx(tx, z));
-    const B = aMundoLL(latDeTy(ty + 1, z), lonDeTx(tx + 1, z));
-    const medio = Math.hypot(B.x - A.x, B.y - A.y) / 2;
-    return distanciaAlAeropuerto((A.x + B.x) / 2, (A.y + B.y) / 2) <= BORDE_M * GEO.S + medio;
-}
-function rangoAeropuerto(z) {
-    contornoAeropuerto();
-    const nw = aLatLon(CAJA.x0, CAJA.y0);
-    const se = aLatLon(CAJA.x1, CAJA.y1);
-    return {
-        x0: Math.floor(txDeLon(nw.lon, z)), x1: Math.floor(txDeLon(se.lon, z)),
-        y0: Math.floor(tyDeLat(nw.lat, z)), y1: Math.floor(tyDeLat(se.lat, z)),
-    };
-}
-/**
- * En el máximo detalle no hace falta la foto de los potreros: solo la de donde hay
- * posiciones.  Esto baja la descarga a la mitad sin que se note al usarla.
- */
-function cercaDeAlgunaPosicion(z, tx, ty, metros) {
-    const A = aMundoLL(latDeTy(ty, z), lonDeTx(tx, z));
-    const B = aMundoLL(latDeTy(ty + 1, z), lonDeTx(tx + 1, z));
-    const cx = (A.x + B.x) / 2, cy = (A.y + B.y) / 2;
-    const r = (metros * GEO.S) + Math.abs(B.x - A.x) / 2 + Math.abs(B.y - A.y) / 2;
-    for (const id in GEO.pos) {
-        const q = GEO.pos[id];
-        if (Math.abs(q.x - cx) <= r && Math.abs(q.y - cy) <= r)
-            return true;
-    }
-    return false;
-}
-const vale = (z, tx, ty) => teselaEnAeropuerto(z, tx, ty) && (z < 16 || cercaDeAlgunaPosicion(z, tx, ty, z >= 17 ? 400 : 700));
-/** Cuántas teselas hacen falta para cubrir todo el aeropuerto entre dos niveles. */
-function cuentaPrecarga(zMin = Z_MIN, zMax = Z_MAX) {
-    let n = 0;
-    for (let z = zMin; z <= zMax; z++) {
-        const r = rangoAeropuerto(z);
-        for (let ty = r.y0; ty <= r.y1; ty++)
-            for (let tx = r.x0; tx <= r.x1; tx++)
-                if (vale(z, tx, ty))
-                    n++;
-    }
-    return n;
-}
-/**
- * Baja la foto satelital de TODO el aeropuerto, de los niveles más lejanos a los más
- * cercanos, con unas pocas descargas a la vez.  Lo que se baja se queda en memoria.
- */
-/** Se rinde si el servidor de la foto no responde: no deja la aplicación esperando. */
-let avisoFallo = null;
-function encenderSatelite(on) {
-    FONDO = on ? 'sat' : 'none';
-    if (!on) {
-        for (const g of grupos.values())
-            g.style.display = 'none';
+function encenderFoto(on) {
+    encendida = on;
+    document.body.classList.toggle('conFoto', on && EST.vista === 'real');
+    if (!on)
         return;
-    }
     if (window.__fondoCam)
         window.__fondoCam();
-    ponerTeselas();
+    ponerCuadros();
 }
-async function precargarTeselas(avisar, cancelado, zMin = Z_MIN, zMax = Z_MAX) {
-    const total = cuentaPrecarga(zMin, zMax);
-    let hechas = 0;
-    const cola = [];
-    for (let z = zMin; z <= zMax; z++) {
-        const r = rangoAeropuerto(z);
-        for (let ty = r.y0; ty <= r.y1; ty++)
-            for (let tx = r.x0; tx <= r.x1; tx++)
-                if (vale(z, tx, ty))
-                    cola.push([z, tx, ty]);
-    }
-    let siguiente = 0;
+/** Baja la vista general y el detalle medio de todo el aeropuerto; en la app instalada quedan guardados. */
+async function precargarFoto(avisar) {
+    const cola = ['n0', ...PISO.a.map(([x, y]) => 'a' + x + '_' + y)], total = cola.length;
+    let hechas = 0, malas = 0, sig = 0;
     const obrero = async () => {
-        while (siguiente < cola.length) {
-            if (cancelado())
-                return;
-            const [z, tx, ty] = cola[siguiente++];
-            const im = asegurarTesela(z, tx, ty);
-            if (im && !im.complete) {
-                await new Promise((res) => {
-                    const fin = () => res();
-                    im.addEventListener('load', fin, { once: true });
-                    im.addEventListener('error', fin, { once: true });
-                    setTimeout(fin, 4000); /* no esperar eternamente a un servidor que no responde */
-                });
-            }
-            hechas++;
-            if (hechas % 3 === 0 || hechas === total)
+        while (sig < total && malas < 8) {
+            const n = cola[sig++];
+            await new Promise((res) => {
+                const i = new Image();
+                i.onload = () => res();
+                i.onerror = () => { malas++; res(); };
+                setTimeout(res, 15000);
+                i.src = urlCuadro(n);
+            });
+            if (++hechas % 3 === 0 || hechas === total)
                 avisar(hechas, total);
-            if (fallidas.size >= 12 && teselas.size === 0) {
-                if (avisoFallo)
-                    avisoFallo('No se pudo traer la foto satelital. El mapa funciona igual sin ella.');
-                return;
-            }
         }
     };
-    await Promise.all(Array.from({ length: 6 }, obrero));
-    avisar(total, total);
+    await Promise.all(Array.from({ length: 5 }, obrero));
+    return malas === 0;
 }
 
 "use strict";
@@ -1822,15 +1907,15 @@ async function arrancar(p) {
     paso('Armando el mapa…', 22);
     await respirar();
     iniciarLienzo($('lienzo'), p.geo, p.esquema);
-    iniciarFondo($('fondoCapa'));
+    iniciarFondo($('fondoCapa'), p.piso);
     conectarGestos($('lienzo'), tocarMapa);
     window.addEventListener('resize', () => { ajustarTamano(); if (window.__fondoCam)
         window.__fondoCam(); });
-    encuadrar(0, 0, MUNDO.w, MUNDO.h, 20, 0);
+    conectarInterfaz();
+    vistaInicial();
     if (window.__fondoCam)
         window.__fondoCam();
     marcarSucio();
-    conectarInterfaz();
     /* Nada más que pedir: el mapa de vectores ya viene dentro del archivo.  La foto
        satelital solo se baja si el usuario la enciende en el menú. */
     paso('Listo', 100);
@@ -1869,6 +1954,8 @@ function motivoBloqueo(psn) {
     const otra = RED.ids[a.origen] + (E15IDX.includes(psn) && E15IDX.includes(a.origen) ? ' (es el mismo puesto E15)' : '');
     if (esCierre(a.efecto))
         return 'La ' + yo + ' está restringida: no se puede usar mientras la ' + otra + ' esté en uso.';
+    if (a.efecto === 4 /* Efecto.Movimiento */ && SALIDAS.has(psn))
+        return SALIDAS.get(psn).der || SALIDAS.get(psn).izq ? null : 'La ' + yo + ' no se puede mover ni remolcar con lo que ya elegiste.';
     if (a.efecto === 4 /* Efecto.Movimiento */)
         return 'La ' + yo + ' está restringida: con la ' + otra + ' en uso no se puede sacar ni meter el avión.';
     if (a.efecto === 2 /* Efecto.Limitada */ && a.maxCat < 4 && hayAvion() && EST.cat > a.maxCat)
@@ -1894,6 +1981,7 @@ function tocarPosicion(psn) {
         EST.seleccion.add(psn);
     }
     tras();
+    enfocar(false);
 }
 /* ---------- la E15 ----------
    Es un solo puesto con cinco variantes, y en el mapa se dibuja una sola.  Tocarla abre
@@ -1977,6 +2065,222 @@ function limpiarSeleccion() {
     EST.seleccion.clear();
     tras();
 }
+/* ---------- celular ----------
+   Sectores para saltar de una parte a otra con un toque, la hoja que se sube y se baja con el dedo, y el mapa que se acomoda en
+   el espacio que la hoja deja libre. */
+const PREF = 'psn_estudio_';
+function guardaPref(k, v) { try {
+    localStorage.setItem(PREF + k, v);
+}
+catch { /* sin permiso: no se recuerda */ } }
+function leePref(k) { try {
+    return localStorage.getItem(PREF + k) || '';
+}
+catch {
+    return '';
+} }
+const SECTORES = [
+    { k: 'todo', t: 'Todo', z: [] },
+    { k: 'norte', t: '11 a 24', z: ['norte'] }, { k: 'espin1', t: '26 a 42', z: [] }, { k: 'espin2', t: '43 a 61', z: [] },
+    { k: 'rem_norte', t: '62 a 68', z: ['rem_norte'] }, { k: 'sur', t: '71 a 89', z: ['sur'] }, { k: 'rem_sur', t: '101 a 107', z: ['rem_sur'] },
+    { k: 't2', t: 'T2 · F', z: ['t2'] }, { k: 'carga', t: 'Carga · E', z: ['carga'] }, { k: 'manto', t: 'Mantenimiento · G', z: ['manto', 'recinto'] },
+];
+let sectorActual = 'todo';
+const RANGO = { norte: [11, 24], espin1: [26, 42], espin2: [43, 61], rem_norte: [62, 68], sur: [71, 89], rem_sur: [101, 107] };
+function delSector(k) {
+    const out = [];
+    for (let p = 0; p < RED.n; p++) {
+        const id = RED.ids[p], n = /^\d+$/.test(id) ? +id : 0, r = RANGO[k];
+        if (k === 'todo' || (r && n >= r[0] && n <= r[1]) || (k === 't2' && id[0] === 'F') || (k === 'carga' && id[0] === 'E') || (k === 'manto' && id[0] === 'G'))
+            out.push(p);
+    }
+    return out;
+}
+const enTelefono = () => CAM.vw < 700 || CAM.vh <= 500;
+/** Lo que queda libre del mapa entre la barra de arriba y la hoja. */
+function libre() {
+    const l = { x0: 0, y0: 0, x1: CAM.vw, y1: CAM.vh };
+    const s = $('sectores').getBoundingClientRect(), b = document.querySelector('.barra').getBoundingClientRect();
+    const col = s.height > s.width; /* en computador los sectores van en columna, a la izquierda */
+    l.y0 = Math.max(b.bottom, s.height && !col ? s.bottom : 0) + 4;
+    if (col)
+        l.x0 = s.right;
+    const h = $('hoja');
+    if (!h.hidden) {
+        const r = h.getBoundingClientRect();
+        if (r.width < CAM.vw * 0.75)
+            l.x0 = r.right;
+        else if (r.width >= CAM.vw * 0.75)
+            l.y1 = Math.max(l.y0 + 120, CAM.vh - r.height);
+    }
+    return l;
+}
+function encuadrarPsn(ps, margen, kTope, ms) {
+    if (!ps.length)
+        return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of ps) {
+        x0 = Math.min(x0, PX[p]);
+        x1 = Math.max(x1, PX[p]);
+        y0 = Math.min(y0, PY[p]);
+        y1 = Math.max(y1, PY[p]);
+    }
+    if (EST.vista === 'real' && hayG() && ps.some((p) => EST.seleccion.has(p))) {
+        x0 = Math.min(x0, 1190);
+        x1 = Math.max(x1, 2000);
+        y1 = Math.max(y1, 1090);
+    } /* que se vean las dos salidas */
+    const m = margen * UPM, l = libre();
+    const k = limitarK(Math.min(kTope, (l.x1 - l.x0 - 12) / (x1 - x0 + 2 * m), (l.y1 - l.y0 - 12) / (y1 - y0 + 2 * m)));
+    irA((x0 + x1) / 2 + (CAM.vw / 2 - (l.x0 + l.x1) / 2) / k, (y0 + y1) / 2 + (CAM.vh / 2 - (l.y0 + l.y1) / 2) / k, k, ms);
+}
+function irSector(k, ms = 380) {
+    marcarSector(k, ms);
+    encuadrarPsn(delSector(k), k === 'todo' ? 45 : 42, 3, ms);
+}
+function marcarSector(k, ms) {
+    sectorActual = k;
+    guardaPref('sector', k);
+    document.querySelectorAll('#sectores [data-s]').forEach((b) => {
+        const on = b.dataset.s === k;
+        b.classList.toggle('on', on);
+        if (on) {
+            const c = $('sectores');
+            c.scrollTo({ left: b.offsetLeft - c.clientWidth / 2 + b.offsetWidth / 2, behavior: ms ? 'smooth' : 'auto' });
+        }
+    });
+}
+/** Que se vean la elegida y las que cierra.  Si ya se ven bien y no es un teléfono, el mapa no se mueve. */
+function enfocar(siempre, ms = 420) {
+    if (!EST.seleccion.size || (!siempre && !enTelefono()))
+        return;
+    if (EST.seleccion.size === 1) {
+        const p = [...EST.seleccion][0], s = SECTORES.find((x) => x.k !== 'todo' && delSector(x.k).includes(p));
+        if (s)
+            marcarSector(s.k, ms);
+    }
+    requestAnimationFrame(() => encuadrarPsn([...EST.seleccion, ...AFECTADAS.keys()], 48, Math.max(EST.vista === 'real' ? 0.75 : 1.15, Math.min(CAM.k, 2)), ms));
+}
+function vistaInicial() {
+    const s = leePref('sector');
+    irSector(SECTORES.some((x) => x.k === s) ? s : enTelefono() && CAM.vh > CAM.vw ? 'norte' : 'todo', 0);
+}
+function vistaEnBoton() {
+    const real = EST.vista === 'real';
+    $('btnVista').textContent = real ? '🛰' : '▦';
+    $('chVista').textContent = real ? '▦ Esquema' : '🛰 Real';
+}
+let irDeBusqueda = () => { };
+function sugerir(q) {
+    const c = $('sugeridas'), t = q.trim().toUpperCase();
+    c.replaceChildren();
+    const L = t ? RED.ids.filter((id) => id.startsWith(t) && !/^E15[A-D]/.test(id)).sort((a, b) => RED.rank[RED.indice.get(a)] - RED.rank[RED.indice.get(b)]).slice(0, 14) : [];
+    c.hidden = !t;
+    if (t && !L.length)
+        c.textContent = 'No hay una posición que empiece por ' + t;
+    for (const id of L) {
+        const b = document.createElement('button');
+        b.textContent = id;
+        b.onpointerdown = (e) => { e.preventDefault(); };
+        b.onclick = () => irDeBusqueda(id);
+        c.append(b);
+    }
+}
+/** Alto de la hoja: baja (solo el resumen), media o alta. */
+let hojaAlto = 'media';
+function hojaEn(a) {
+    hojaAlto = a;
+    const h = $('hoja');
+    h.classList.toggle('baja', a === 'baja');
+    h.classList.toggle('alta', a === 'alta');
+    document.body.classList.toggle('hojaAlta', a === 'alta');
+    if (a === 'baja')
+        h.scrollTop = 0;
+}
+/** Los tamaños que admite la elegida, para cambiar el avión sin salir de la hoja. */
+function pintarTamanos() {
+    const c = $('hojaTam');
+    c.replaceChildren();
+    if (EST.seleccion.size !== 1) {
+        c.hidden = true;
+        return;
+    }
+    c.hidden = false;
+    const p = [...EST.seleccion][0], act = EST.modelo ? -1 : EST.cat;
+    for (let k = RED.min[p]; k <= RED.max[p]; k++) {
+        const b = document.createElement('button');
+        b.textContent = CATS[k];
+        b.setAttribute('aria-label', 'Con un avión tamaño ' + CATS[k]);
+        b.classList.toggle('on', act === k);
+        b.onclick = () => { elegirAvion(null, act === k ? -1 : k); enfocar(false); };
+        c.append(b);
+    }
+    const m = document.createElement('button');
+    m.className = 'ancho' + (EST.modelo ? ' on' : '');
+    m.textContent = EST.modelo ? '✈ ' + nomModelo(EST.modelo) : '✈ Elegir modelo';
+    m.onclick = () => { abrir('avion', true); pintarAvion(); };
+    c.append(m);
+}
+function conectarCelular() {
+    const c = $('sectores');
+    $('chVista').onclick = () => $('btnVista').click();
+    for (const s of SECTORES) {
+        const b = document.createElement('button');
+        b.dataset.s = s.k;
+        b.textContent = s.t;
+        b.onclick = () => irSector(s.k);
+        c.append(b);
+    }
+    vistaEnBoton();
+    if (leePref('foto')) {
+        EST.capas.fondo = true;
+        document.querySelector('[data-capa=fondo]').checked = true;
+        encenderFoto(true);
+    }
+    /* la hoja sigue al dedo desde su cabecera */
+    const h = $('hoja'), cab = $('hojaAgarre');
+    let y0 = -1, alto0 = 0, alto = 0, t0 = 0;
+    const orden = ['baja', 'media', 'alta'];
+    const mover = (d) => { hojaEn(orden[Math.max(0, Math.min(2, orden.indexOf(hojaAlto) + d))]); if (hojaAlto !== 'alta')
+        enfocar(false); };
+    cab.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button'))
+            return;
+        y0 = e.clientY;
+        alto0 = alto = h.offsetHeight;
+        t0 = performance.now();
+        cab.setPointerCapture(e.pointerId);
+        h.classList.add('arrastra');
+    });
+    cab.addEventListener('pointermove', (e) => {
+        if (y0 < 0 || !enTelefono() || CAM.vw > CAM.vh)
+            return;
+        alto = Math.max(70, Math.min(CAM.vh * 0.88, alto0 + y0 - e.clientY));
+        h.style.height = alto + 'px';
+        h.style.maxHeight = 'none';
+    });
+    const fin = (e) => {
+        if (y0 < 0)
+            return;
+        const d = y0 - e.clientY, rapido = performance.now() - t0 < 260;
+        y0 = -1;
+        h.classList.remove('arrastra');
+        h.style.height = '';
+        h.style.maxHeight = '';
+        if (Math.abs(d) < 6) {
+            mover(hojaAlto === 'alta' ? -1 : 1);
+            return;
+        }
+        if (d < -70 && hojaAlto === 'baja') {
+            limpiarSeleccion();
+            return;
+        }
+        const n = Math.abs(d) > CAM.vh * 0.38 ? 2 : Math.abs(d) > (rapido ? 24 : 50) ? 1 : 0;
+        mover(d > 0 ? n : -n);
+    };
+    cab.addEventListener('pointerup', fin);
+    cab.addEventListener('pointercancel', fin);
+}
 const TIPO_PUESTO = ['Puesto con puente', 'Puesto remoto', 'Puesto de carga', 'Puesto de mantenimiento', 'Recinto'];
 /** «con cualquier avión», «con un avión tamaño D», «con un avión del grupo C5 o C6». */
 function fraseCondicion(k) {
@@ -2014,11 +2318,16 @@ const esCierre = (e) => e === 1 /* Efecto.Cerrada */ || e === 5 /* Efecto.Cerrad
 const filasOrdenadas = () => [...AFECTADAS.entries()].sort((a, b) => (esCierre(a[1].efecto) ? 0 : 1) - (esCierre(b[1].efecto) ? 0 : 1) || RED.rank[a[0]] - RED.rank[b[0]]);
 function pintarHoja() {
     const hoja = $('hoja');
+    document.body.classList.toggle('conHoja', EST.seleccion.size > 0);
     if (!EST.seleccion.size) {
         hoja.hidden = true;
+        hojaEn('media');
         return;
     }
+    if (hoja.hidden)
+        hoja.scrollTop = 0;
     hoja.hidden = false;
+    pintarTamanos();
     const elegidas = [...EST.seleccion].sort((a, b) => RED.rank[a] - RED.rank[b]);
     txt('hojaTitulo', (elegidas.length === 1 ? 'Posición ' : 'Posiciones ') + elegidas.map((p) => RED.ids[p]).join(', '));
     /* ficha de la posición, cuando es una sola */
@@ -2067,7 +2376,7 @@ function pintarHoja() {
         ? 'Si ocupas ' + cual + conAvion + ': ' +
             (cerradas ? cerradas + (cerradas === 1 ? ' posición no se puede usar' : ' posiciones no se pueden usar') : '') +
             (cerradas && limitadas ? ' y ' : '') +
-            (limitadas ? limitadas + (limitadas === 1 ? ' queda limitada' : ' quedan limitadas') : '') +
+            (limitadas ? limitadas + (SALIDAS.size && SALIDAS.size === limitadas ? (limitadas === 1 ? ' solo puede moverse por un lado' : ' tienen restringido el movimiento') : limitadas === 1 ? ' queda limitada' : ' quedan limitadas') : '') +
             '.' + (hermanas.size ? ' ' + e15Txt() : '')
         : 'Ocupar ' + cual + conAvion + ' no afecta a ninguna otra posición.' + (hermanas.size ? ' ' + e15Txt() : ''));
     const lista = $('hojaLista');
@@ -2102,8 +2411,12 @@ function fila(desde, hacia, efecto, maxCat, regla, inverso) {
     const efe = RED.rEfeTxt[regla];
     let dice, porque;
     if (efe.toUpperCase().startsWith('MOVE:')) {
-        dice = 'restricción de movimiento';
-        porque = efe.slice(5).trim();
+        const q = (inverso ? null : SALIDAS.get(hacia)) || salidaDe(regla);
+        dice = inverso ? 'le tapa la salida ' + (q.der ? 'de abajo, por la G4' : 'de la derecha, por la G6') : fraseSalida(q);
+        porque = inverso ? 'mientras esté ocupada, la ' + RED.ids[hacia] + ' ' + fraseSalida(q)
+            : q.por ? q.por : 'mientras la ' + RED.ids[desde] + ' esté ocupada';
+        if (!q.der && !q.izq)
+            b.className = 'fila cerrada';
     }
     else if (inverso) {
         /* parado en la posición afectada: qué le hace la otra */
@@ -2120,7 +2433,11 @@ function fila(desde, hacia, efecto, maxCat, regla, inverso) {
     if (E15IDX.includes(desde) && E15IDX.includes(hacia))
         porque = 'es el mismo puesto E15: ' + porque;
     b.innerHTML = `<b>${esc(RED.ids[otra])}</b><span>${esc(dice)}</span><small>${esc(porque)}</small>`;
-    b.onclick = () => { irA(PX[otra], PY[otra], Math.max(CAM.k, 1), 420); };
+    b.onclick = () => {
+        hojaEn('media');
+        const l = libre(), k = Math.max(CAM.k, EST.vista === 'real' ? 0.6 : 0.9);
+        irA(PX[otra] + (CAM.vw / 2 - (l.x0 + l.x1) / 2) / k, PY[otra] + (CAM.vh / 2 - (l.y0 + l.y1) / 2) / k, k, 420);
+    };
     return b;
 }
 /* ---------- avión elegido ---------- */
@@ -2163,7 +2480,7 @@ function pintarAvion() {
             b.className = 'avionItem' + (EST.modelo === m ? ' on' : '');
             const c = RED.catDeModelo.get(m);
             const nom = NOMBRE_MODELO[m];
-            b.innerHTML = `<b>${esc(nom ? nom : m)}</b><small>${nom ? esc(m) + ' · ' : ''}cat. ${CATS[c]} · ${FLOTA.enverg[m] || FLOTA.acft[m]?.b || '?'} m</small>`;
+            b.innerHTML = `<b>${esc(nom ? nom : m)}</b><small>${nom ? esc(m) + ' · ' : ''}cat. ${CATS[c]} · ${String(FLOTA.enverg[m] || FLOTA.acft[m]?.b || '?').replace('.', ',')}&nbsp;m</small>`;
             b.onclick = () => { elegirAvion(m, -1); };
             cont.append(b);
         }
@@ -2197,6 +2514,7 @@ function abrir(id, si) {
     if (b)
         $(b).classList.toggle('on', si && id !== 'avion' ? true : si && hayAvion() ? true : si);
     document.body.classList.toggle('conPanel', !oculto('avion') || !oculto('reglas'));
+    document.body.classList.toggle('conMenu', !oculto('menu') || !oculto('e15'));
 }
 function conectarInterfaz() {
     $('btnMenu').onclick = () => { abrir('menu', oculto('menu')); abrir('avion', false); };
@@ -2212,10 +2530,14 @@ function conectarInterfaz() {
         abrir('e15', false); };
     $('btnVista').onclick = () => {
         EST.vista = EST.vista === 'real' ? 'esquema' : 'real';
-        $('btnVista').textContent = EST.vista === 'real' ? '🛰' : '▦';
+        vistaEnBoton();
         aplicarVista();
+        encenderFoto(encendida);
         $('fondo').style.display = EST.vista === 'real' ? '' : 'none';
-        encuadrar(0, 0, MUNDO.w, MUNDO.h, 20, 300);
+        if (EST.seleccion.size)
+            enfocar(true, 0);
+        else
+            irSector(sectorActual, 0);
         if (window.__fondoCam)
             window.__fondoCam();
         marcarSucio();
@@ -2225,8 +2547,9 @@ function conectarInterfaz() {
             EST.capas[c.dataset.capa] = c.checked;
             invalidarFija();
             if (c.dataset.capa === 'fondo') {
-                encenderSatelite(c.checked);
-                txt('satEstado', c.checked ? 'Se van bajando las imágenes de lo que vas mirando.' : '');
+                encenderFoto(c.checked);
+                guardaPref('foto', c.checked ? '1' : '');
+                txt('satEstado', c.checked ? 'Se va bajando la foto de lo que vas mirando.' + (EST.vista === 'real' ? '' : ' Se ve en el mapa real.') : '');
             }
             marcarSucio();
         };
@@ -2239,13 +2562,14 @@ function conectarInterfaz() {
         if (!chk.checked) {
             chk.checked = true;
             EST.capas.fondo = true;
-            encenderSatelite(true);
+            encenderFoto(true);
+            guardaPref('foto', '1');
             marcarSucio();
         }
         bajando = true;
-        await precargarTeselas((hechas, total) => txt('satEstado', 'Bajando ' + hechas + ' de ' + total + ' imágenes…'), () => false);
+        const bien = await precargarFoto((hechas, total) => txt('satEstado', 'Bajando ' + hechas + ' de ' + total + ' imágenes…'));
         bajando = false;
-        txt('satEstado', 'Foto satelital completa: moverse por el mapa ya no pide nada.');
+        txt('satEstado', bien ? 'Foto lista para todo el aeropuerto.' : 'Algunas imágenes no llegaron; se piden otra vez cuando las mires.');
     };
     for (const b of Array.from(document.querySelectorAll('#segTamano button')))
         b.onclick = () => {
@@ -2288,12 +2612,17 @@ function conectarInterfaz() {
         EST.seleccion.clear();
         EST.seleccion.add(p);
         tras();
-        irA(PX[p], PY[p], Math.max(CAM.k, 1.2), 450);
+        enfocar(true);
+        sugerir('');
         buscar.blur();
     };
-    buscar.oninput = ir;
+    buscar.oninput = () => sugerir(buscar.value);
+    buscar.onfocus = () => { buscar.select(); };
+    buscar.onblur = () => { setTimeout(() => sugerir(''), 200); };
     buscar.onkeydown = (e) => { if (e.key === 'Enter')
         ir(); };
+    irDeBusqueda = (id) => { buscar.value = id; ir(); };
     conectarReglas();
+    conectarCelular();
     pintarAvion();
 }

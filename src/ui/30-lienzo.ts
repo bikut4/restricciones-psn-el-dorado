@@ -182,8 +182,9 @@ function pintar(): void {
 
   if (EST.vista === 'real') {
     if (EST.capas.plataformas) dibujarPlataformas(v);
-    if (EST.capas.edificios) dibujarEdificios(v);
-    if (EST.capas.pistas) dibujarPistas(v);
+    if (EST.capas.edificios && !EST.capas.fondo) dibujarEdificios(v);
+    if (EST.capas.pistas && !EST.capas.fondo) dibujarPistas(v);
+    dibujarMarcas(v);
   } else {
     dibujarZonas(v);
   }
@@ -198,6 +199,7 @@ function dibujarPlataformas(v: Vista): void {
   const r = 38 * UPM;
   ctx.globalAlpha = EST.capas.fondo ? 0.3 : 0.9;
   for (let p = 0; p < RED.n; p++) {
+    if (EST.capas.fondo && !/^G/.test(RED.ids[p])) continue;   /* la foto ya trae el piso; solo le falta la esquina de las G */
     if (!visible(v, PX[p], PY[p], r)) continue;
     ctx.beginPath();
     ctx.arc(PX[p], PY[p], r, 0, 6.2832);
@@ -238,6 +240,38 @@ function dibujarEdificios(v: Vista): void {
   ctx.globalAlpha = 1;
 }
 
+/** Puentes de embarque, siempre recogidos, y puntos de parada pintados (los mismos del mapa grande). */
+function dibujarMarcas(v: Vista): void {
+  const k = CAM.k, S = UPM;
+  if (k > 0.1) {
+    ctx.lineWidth = Math.min(1.2, k * 1.6) / k; ctx.strokeStyle = '#4b5560'; ctx.lineCap = 'butt';
+    ctx.fillStyle = '#c3cad1';
+    for (const q of PISO.br) { ctx.beginPath(); q.forEach(([x, y], i) => i ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S)); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    for (const [a, b, c, d] of PISO.pu) {
+      if (!visible(v, a * S, b * S, 40 * S)) continue;
+      const l = Math.hypot(c - a, d - b);
+      ctx.save(); ctx.translate(a * S, b * S); ctx.rotate(Math.atan2(d - b, c - a)); ctx.scale(S, S); ctx.lineWidth /= S;
+      ctx.beginPath(); ctx.rect(0, -1.55, l, 3.1); ctx.fillStyle = '#c3cad1'; ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.rect(l - 0.6, -2.1, 4, 4.2); ctx.fillStyle = '#e4e8ec'; ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 2.3, 0, 6.2832); ctx.fillStyle = '#aab3bc'; ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if (k > 0.55 && !EST.moviendo) {
+    ctx.beginPath();
+    for (const id in PISO.ma) {
+      const [x, y, h, t] = PISO.ma[id];
+      if (!visible(v, x * S, y * S, 60 * S)) continue;
+      const c = Math.cos(h * Math.PI / 180), s = Math.sin(h * Math.PI / 180);
+      for (const m of t) { const px = x + c * m, py = y + s * m; ctx.moveTo((px + s * 2.3) * S, (py - c * 2.3) * S); ctx.lineTo((px - s * 2.3) * S, (py + c * 2.3) * S); }
+    }
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#1c1d1e'; ctx.lineWidth = 3 / k; ctx.stroke();
+    ctx.strokeStyle = '#f2b51d'; ctx.lineWidth = 1.6 / k; ctx.stroke();
+  }
+  ctx.lineCap = 'round';
+}
+
 function dibujarZonas(v: Vista): void {
   ctx.lineWidth = 2 / CAM.k;
   for (const z of ESQ.zonas) {
@@ -250,9 +284,11 @@ function dibujarZonas(v: Vista): void {
 
 /** Líneas de la posición elegida a cada vecina que cierra o limita. */
 function dibujarEnlaces(v: Vista): void {
+  dibujarSalidas();
   if (!AFECTADAS.size) return;
   ctx.lineWidth = 5 / CAM.k;
   for (const [psn, a] of AFECTADAS) {
+    if (SALIDAS.has(psn)) continue;   /* las G muestran su salida, no una línea hacia la que estorba */
     const ox = PX[a.origen], oy = PY[a.origen], tx = PX[psn], ty = PY[psn];
     if (!visible(v, (ox + tx) / 2, (oy + ty) / 2, Math.abs(ox - tx) / 2 + Math.abs(oy - ty) / 2)) continue;
     ctx.strokeStyle = a.efecto === Efecto.Cerrada ? COLOR.avionCerrado : COLOR.avionLimitado;
@@ -262,9 +298,40 @@ function dibujarEnlaces(v: Vista): void {
   ctx.globalAlpha = 1;
 }
 
+/** La calle entre las dos filas de las G y sus dos salidas, sobre el mapa real (trazado guía: no hay plano público con los ejes). */
+const G_DER = [[1728, 920], [1775, 926], [1812, 892], [1850, 862], [1905, 894], [2040, 998]];
+const G_EJE = [[1394, 886], [1470, 872], [1550, 897], [1640, 930], [1728, 920]];
+const G_IZQ = [[1394, 886], [1372, 930], [1354, 1004], [1308, 996], [1249, 1012], [1200, 1062], [1150, 1110]];
+const hayG = (): boolean => [...EST.seleccion].some((p) => /^G[2-9]$/.test(RED.ids[p]));
+function dibujarSalidas(): void {
+  if (EST.vista !== 'real' || !hayG()) return;
+  const linea = (P: number[][]): void => { ctx.beginPath(); P.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); };
+  const S = [...EST.seleccion].map((p) => RED.ids[p]), V = [...SALIDAS.values()];
+  const libreDer = !S.includes('G6') && (!V.length || V.some((q) => q.der)), libreIzq = !S.includes('G4') && (!V.length || V.some((q) => q.izq));
+  ctx.lineWidth = Math.max(9, 4 / CAM.k); ctx.strokeStyle = COLOR.avionLimitado; ctx.globalAlpha = 0.35; linea(G_EJE);
+  ctx.globalAlpha = 0.9;
+  for (const [P, si, t] of [[G_DER, libreDer, 'Salida por G6'], [G_IZQ, libreIzq, 'Salida por G4']] as [number[][], boolean, string][]) {
+    ctx.strokeStyle = si ? COLOR.avionElegido : COLOR.avionCerrado; ctx.fillStyle = ctx.strokeStyle;
+    ctx.setLineDash(si ? [] : [16, 14]); linea(P); ctx.setLineDash([]);
+    const [x, y] = P[P.length - 1], [a, b] = P[P.length - 2], h = 15 / CAM.k;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(y - b, x - a)); ctx.beginPath();
+    if (si) { ctx.moveTo(h, 0); ctx.lineTo(-h * 0.6, -h * 0.8); ctx.lineTo(-h * 0.6, h * 0.8); ctx.closePath(); ctx.fill(); }
+    else { ctx.moveTo(-h / 2, -h / 2); ctx.lineTo(h / 2, h / 2); ctx.moveTo(h / 2, -h / 2); ctx.lineTo(-h / 2, h / 2); ctx.stroke(); }
+    ctx.restore();
+    if (EST.moviendo) continue;
+    ctx.font = `800 ${13 / CAM.k}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 5 / CAM.k; ctx.strokeStyle = COLOR.textoHalo;
+    const tx = t + (si ? ' ✓' : ' ✕'), yy = y + 26 / CAM.k, m = CAM.vw / 2 / CAM.k - 62 / CAM.k, xx = Math.max(CAM.cx - m, Math.min(CAM.cx + m, x));
+    ctx.strokeText(tx, xx, yy); ctx.fillText(tx, xx, yy);
+    ctx.lineWidth = Math.max(9, 4 / CAM.k);
+  }
+  ctx.globalAlpha = 1;
+}
+
 function colorDe(p: number): string {
   if (EST.seleccion.has(p)) return COLOR.avionElegido;
-  const a = AFECTADAS.get(p);
+  const a = AFECTADAS.get(p), q = SALIDAS.get(p);
+  if (q && !q.der && !q.izq) return COLOR.avionCerrado;
   if (a) return a.efecto === Efecto.Cerrada || a.efecto === Efecto.CerradaCondicional ? COLOR.avionCerrado : COLOR.avionLimitado;
   return RED.esContacto[p] ? COLOR.avion : COLOR.avionRemoto;
 }
@@ -320,7 +387,7 @@ function dibujarAviones(v: Vista): void {
 }
 
 function dibujarRotulos(v: Vista): void {
-  const px = 17 / CAM.k;
+  const px = (CAM.vw < 700 ? 15 : 17) / CAM.k;
   if (px > 120) return;                    /* tan lejos que no se leería */
   ctx.font = `800 ${px}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
@@ -332,16 +399,34 @@ function dibujarRotulos(v: Vista): void {
   /* la E15 se rotula con la variante elegida, o solo «E15» si no hay ninguna */
   const e15Elegidas = E15IDX.filter((q) => EST.seleccion.has(q)).map((q) => RED.ids[q]);
   const rotuloE15 = e15Elegidas.length ? e15Elegidas.join(' + ') : 'E15';
-  for (let p = 0; p < RED.n; p++) {
+  /* primero las elegidas y las afectadas; un número que se montaría sobre otro no se escribe */
+  const orden = [...EST.seleccion, ...AFECTADAS.keys()], ya = new Set(orden), puestosR: number[] = [];
+  for (let p = 0; p < RED.n; p++) if (!ya.has(p)) orden.push(p);
+  for (const p of orden) {
     if (OCULTA[p]) continue;
     const y = PY[p] + 30 * UPM;
     if (!visible(v, PX[p], y, 40 * UPM)) continue;
     const t = E15IDX.includes(p) ? rotuloE15 : RED.ids[p];
+    const an = t.length * px * 0.62, al = px * 0.95;
+    let choca = false;
+    for (let i = 0; i < puestosR.length && !choca; i += 3) choca = Math.abs(puestosR[i] - PX[p]) < (puestosR[i + 2] + an) / 2 && Math.abs(puestosR[i + 1] - y) < al;
+    if (choca) continue;
+    puestosR.push(PX[p], y, an);
     ctx.strokeText(t, PX[p], y);
     /* el número de la posición elegida va en verde, como el avión */
     const elegida = EST.seleccion.has(p) || (E15IDX.includes(p) && e15Elegidas.length > 0);
     ctx.fillStyle = elegida ? COLOR.avionElegido : COLOR.texto;
     ctx.fillText(t, PX[p], y);
+    const q = SALIDAS.get(p);
+    if (q && !(q.der && q.izq)) {
+      const s = q.der ? 'por G6 →' : q.izq ? 'por G4 ↙' : 'no se mueve', yy = y + px * 1.05;
+      ctx.font = `800 ${px * 0.8}px system-ui, sans-serif`;
+      ctx.strokeText(s, PX[p], yy);
+      ctx.fillStyle = q.der || q.izq ? COLOR.avionLimitado : COLOR.avionCerrado;
+      ctx.fillText(s, PX[p], yy);
+      ctx.font = `800 ${px}px system-ui, sans-serif`;
+      puestosR.push(PX[p], yy, s.length * px * 0.5);
+    }
   }
 }
 
@@ -353,7 +438,7 @@ function posicionEn(sx: number, sy: number): number {
     if (OCULTA[p]) continue;
     const dx = wx - PX[p], dy = wy - PY[p];
     const d = dx * dx + dy * dy;
-    const r = 26 * UPM;
+    const r = Math.max(26 * UPM, 24 / CAM.k);   /* con el mapa lejos, el dedo sigue teniendo dónde tocar */
     if (d < r * r && d < mejorD) { mejorD = d; mejor = p; }
   }
   return mejor;

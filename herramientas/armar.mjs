@@ -7,7 +7,7 @@ const R = new URL('..', import.meta.url).pathname;
 const leer = (p) => readFileSync(R + p, 'utf8');
 const ORDEN = ['nucleo/10-tipos', 'nucleo/20-red', 'ui/10-estado', 'ui/20-siluetas',
   'ui/30-lienzo', 'ui/40-gestos', 'ui/50-fondo', 'ui/80-reglas', 'ui/90-app'];
-const DATOS = ['reglas', 'geo_mapa', 'esquema', 'flota'];
+const DATOS = ['reglas', 'geo_mapa', 'esquema', 'flota', 'piso'];
 
 console.log('compilando TypeScript…');
 execFileSync('tsc', ['-p', R + 'tsconfig.json'], { stdio: 'inherit' });
@@ -22,7 +22,7 @@ const paquete = {};
 for (const d of DATOS) paquete[d] = leer('datos/' + d + '.json').trim();
 const paqueteJS = 'var PAQUETE={reglas:' + cadena(paquete.reglas) +
   ',geo:' + cadena(paquete.geo_mapa) + ',esquema:' + cadena(paquete.esquema) +
-  ',flota:' + cadena(paquete.flota) + '};';
+  ',flota:' + cadena(paquete.flota) + ',piso:' + cadena(paquete.piso) + '};';
 
 const plantilla = leer('src/pagina.html');
 const estilos = leer('src/estilos.css');
@@ -53,9 +53,9 @@ const manifiesto = {
 const icono = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0f172a"/><circle cx="256" cy="256" r="132" fill="none" stroke="#f87171" stroke-width="40"/><path d="M163 163l186 186" stroke="#f87171" stroke-width="40" stroke-linecap="round"/></svg>`;
 const arranqueApp = `
 (async function(){
-  var n=['reglas','geo_mapa','esquema','flota'];
+  var n=['reglas','geo_mapa','esquema','flota','piso'];
   var p=await Promise.all(n.map(function(x){return fetch('./datos/'+x+'.json').then(function(r){return r.json();});}));
-  arrancar({reglas:p[0],geo:p[1],esquema:p[2],flota:p[3]});
+  arrancar({reglas:p[0],geo:p[1],esquema:p[2],flota:p[3],piso:p[4]});
   if('serviceWorker' in navigator){
     /* si ya había una versión guardada y llega una nueva, se recarga una vez para mostrarla */
     var habia=!!navigator.serviceWorker.controller, recargada=false;
@@ -87,11 +87,12 @@ self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.add
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!==SAT).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
-  if(u.origin===location.origin){e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));return;}
-  if(/arcgisonline|tile\\.openstreetmap/.test(u.hostname)){
+  if(/arcgisonline|tile\\.openstreetmap|\\/simulacion\\/piso\\//.test(u.href)){
     e.respondWith(caches.open(SAT).then(c=>c.match(e.request).then(r=>r||fetch(e.request).then(res=>{
       if(res&&(res.ok||res.type==='opaque'))c.put(e.request,res.clone());return res;}).catch(()=>r))));
+    return;
   }
+  if(u.origin===location.origin){e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));return;}
 });`);
 const kb = (s) => (s.length / 1024).toFixed(0) + ' KB';
 console.log('dist/index.html  ', kb(suelto), '(un archivo, doble clic)');
