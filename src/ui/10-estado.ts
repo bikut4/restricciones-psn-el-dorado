@@ -42,6 +42,22 @@ const EST = {
 
 /** Resultado del motor para la selección actual, recalculado solo cuando cambia. */
 const AFECTADAS = new Map<number, Afectacion>();
+/** Las G no se cierran entre sí: se tapan las salidas.  `der` = por la G6, `izq` = hacia abajo por la G4; true si sigue libre. */
+interface Salida { der: boolean; izq: boolean; por?: string }
+/** Combinaciones que dejan una G sin poder moverse ni remolcarse: las mismas del mapa grande (`computeAllAffected`). */
+const G_QUIETA: [string[], string[]][] = [
+  [['G6'], ['G2']], [['G5'], ['G3']], [['G7', 'G9'], ['G8']], [['G4', 'G6'], ['G2', 'G3', 'G5', 'G7', 'G8', 'G9']],
+  [['G6', 'G7'], ['G3', 'G5', 'G8', 'G9']], [['G6', 'G9'], ['G3', 'G5']],
+];
+const SALIDAS = new Map<number, Salida>();
+function salidaDe(k: number): Salida | null {
+  const t = RED.rEfeTxt[k];
+  if (!/^MOVE:/i.test(t)) return null;
+  return { der: !/(ocupa|cierra|condiciona)[^;.]*(derecha|por G6)/i.test(t), izq: !/(bloquea|cierra|condiciona)[^;.]*(abajo|por G4)/i.test(t) };
+}
+function fraseSalida(q: Salida): string {
+  return q.der && q.izq ? 'sale solo por la G6 o por la G4' : q.der ? 'solo sale por la G6, hacia la derecha' : q.izq ? 'solo sale por la G4, hacia abajo' : 'no se puede mover ni remolcar';
+}
 /** Posiciones donde cabe el avión elegido. */
 const CABEN = new Set<number>();
 let afectadasFirma = '';
@@ -72,6 +88,13 @@ function recalcular(): void {
 
   if (typeof marcarE15 === 'function') marcarE15();
   AFECTADAS.clear();
+  SALIDAS.clear();
+  for (const p of EST.seleccion) for (let i = RED.rDesdeOff[p]; i < RED.rDesdeOff[p + 1]; i++) {
+    const k = RED.rDesde[i], q = salidaDe(k), d = RED.rDestino[k];
+    if (!q || d === p || EST.seleccion.has(d)) continue;
+    const a = SALIDAS.get(d);
+    SALIDAS.set(d, a ? { der: a.der && q.der, izq: a.izq && q.izq } : q);
+  }
   const salida: Afectacion[] = [];
   for (const p of EST.seleccion) {
     const cat = hayAvion() && cabe(p, catDeTrabajo(p)) ? catDeTrabajo(p) : catAsumida(p);
@@ -84,5 +107,14 @@ function recalcular(): void {
       if (!ya || (ya.efecto !== Efecto.Cerrada && a.efecto === Efecto.Cerrada))
         AFECTADAS.set(a.psn, { ...a });
     }
+  }
+  /* las G: quién queda quieta, y la G4 con la G6 ocupada, que solo sale hacia abajo */
+  const ps = (l: string[]): number[] => l.map((x) => RED.indice.get(x)!);
+  for (const [con, L] of G_QUIETA) if (ps(con).every((p) => EST.seleccion.has(p))) for (const d of ps(L))
+    if (!EST.seleccion.has(d)) SALIDAS.set(d, { der: false, izq: false, por: con.length > 1 ? 'mientras la ' + con.join(' y la ') + ' estén ocupadas' : '' });
+  const [g4, g6] = ps(['G4', 'G6']);
+  if (EST.seleccion.has(g6) && !EST.seleccion.has(g4)) {
+    SALIDAS.set(g4, { der: false, izq: true });
+    if (!AFECTADAS.has(g4)) AFECTADAS.set(g4, { psn: g4, efecto: Efecto.Movimiento, maxCat: 4, origen: g6, regla: RED.rDesde[RED.rDesdeOff[g6]] });
   }
 }

@@ -7,6 +7,29 @@ const punteros = new Map<number, { x: number; y: number }>();
 let abajo: { x: number; y: number; psn: number; movido: boolean } | null = null;
 let pellizco: { d: number; k: number; wx: number; wy: number } | null = null;
 let soltarTimer = 0;
+/** Velocidad del arrastre (px por ms), para que el mapa siga un poco al soltar. */
+let vel = { x: 0, y: 0, t: 0 };
+let toque = { x: 0, y: 0, t: 0 };
+
+function impulso(): void {
+  if (performance.now() - vel.t > 60 || Math.hypot(vel.x, vel.y) < 0.25 || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  let ant = performance.now(), x = vel.x, y = vel.y;
+  moviendo(true);
+  const paso = (a: number): void => {
+    const dt = Math.min(40, a - ant); ant = a;
+    CAM.cx -= (x * dt) / CAM.k; CAM.cy -= (y * dt) / CAM.k;
+    const f = Math.exp(-dt / 210); x *= f; y *= f;
+    enBordes(); marcarSucio();
+    if (window.__fondoCam) window.__fondoCam();
+    if (Math.hypot(x, y) > 0.02) animacion = requestAnimationFrame(paso); else moviendo(false);
+  };
+  animacion = requestAnimationFrame(paso);
+}
+/** El mapa no se deja perder fuera de la pantalla. */
+function enBordes(): void {
+  CAM.cx = Math.max(0, Math.min(MUNDO.w, CAM.cx));
+  CAM.cy = Math.max(0, Math.min(MUNDO.h, CAM.cy));
+}
 
 function moviendo(on: boolean): void {
   clearTimeout(soltarTimer);
@@ -42,10 +65,16 @@ let animacion = 0;
 function irA(cx: number, cy: number, k: number, ms = 420): void {
   cancelAnimationFrame(animacion);
   if (!isFinite(cx) || !isFinite(cy) || !(k > 0)) return;
+  if (!(ms > 0)) {
+    CAM.cx = cx; CAM.cy = cy; CAM.k = k;
+    moviendo(false); marcarSucio();
+    if (window.__fondoCam) window.__fondoCam();
+    return;
+  }
   const s = { cx: CAM.cx, cy: CAM.cy, k: CAM.k }, t0 = performance.now();
   moviendo(true);
   const paso = (ahora: number): void => {
-    const u = Math.min(1, (ahora - t0) / ms);
+    const u = Math.max(0, Math.min(1, (ahora - t0) / ms));
     const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
     CAM.cx = s.cx + (cx - s.cx) * e;
     CAM.cy = s.cy + (cy - s.cy) * e;
@@ -63,6 +92,7 @@ function conectarGestos(el: HTMLElement, alTocar: (psn: number) => void): void {
     el.setPointerCapture(e.pointerId);
     punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
     cancelAnimationFrame(animacion);
+    vel = { x: 0, y: 0, t: 0 };
     if (punteros.size === 1) {
       abajo = { x: e.clientX, y: e.clientY, psn: posicionEn(e.clientX, e.clientY), movido: false };
     } else if (punteros.size === 2) {
@@ -84,6 +114,9 @@ function conectarGestos(el: HTMLElement, alTocar: (psn: number) => void): void {
       if (!abajo.movido) return;
       CAM.cx -= dx / CAM.k;
       CAM.cy -= dy / CAM.k;
+      const ah = performance.now(), dt = Math.max(4, ah - (vel.t || ah - 16));
+      vel = { x: vel.x * 0.6 + (dx / dt) * 0.4, y: vel.y * 0.6 + (dy / dt) * 0.4, t: ah };
+      enBordes();
       moviendo(true); marcarSucio();
       if (window.__fondoCam) window.__fondoCam();
     } else if (punteros.size === 2 && pellizco) {
@@ -99,9 +132,21 @@ function conectarGestos(el: HTMLElement, alTocar: (psn: number) => void): void {
 
   const fin = (e: PointerEvent, cancelado: boolean): void => {
     if (punteros.size === 1 && abajo && !abajo.movido && !cancelado && abajo.psn >= 0) alTocar(abajo.psn);
+    else if (punteros.size === 1 && abajo && !abajo.movido && !cancelado) {   /* doble toque en un sitio vacío: acercar */
+      const ah = performance.now();
+      if (ah - toque.t < 320 && Math.hypot(e.clientX - toque.x, e.clientY - toque.y) < 30) {
+        const [wx, wy] = aMundo(e.clientX, e.clientY), k2 = limitarK(CAM.k * 1.9);
+        irA(wx - (e.clientX - CAM.vw / 2) / k2, wy - (e.clientY - CAM.vh / 2) / k2, k2, 260);
+        toque.t = 0;
+        punteros.delete(e.pointerId); abajo = null;
+        return;
+      }
+      toque = { x: e.clientX, y: e.clientY, t: ah };
+    }
+    const tira = punteros.size === 1 && !!abajo && abajo.movido && !cancelado && !pellizco;
     punteros.delete(e.pointerId);
     if (punteros.size < 2) pellizco = null;
-    if (!punteros.size) { abajo = null; moviendo(false); }
+    if (!punteros.size) { abajo = null; moviendo(false); if (tira) impulso(); }
   };
   el.addEventListener('pointerup', (e) => fin(e, false));
   el.addEventListener('pointercancel', (e) => fin(e, true));

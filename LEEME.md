@@ -9,7 +9,7 @@ aplicación. Esta es solo el consultor de restricciones, y por eso abre en un se
 
 ## Qué hace
 
-- **El mapa real** del aeropuerto, con foto satelital, y el **esquema** ordenado. 137 posiciones.
+- **El mapa real** del aeropuerto, con foto aérea limpia (sin aviones, equipos ni puentes extendidos), y el **esquema** ordenado. 137 posiciones.
 - **Tocas una posición** y te dice qué admite, de qué tipo es, qué puerta tiene, y:
   - **Al ocuparla**: qué posiciones se cierran y cuáles quedan limitadas, con el motivo de cada una.
   - **Al revés**: qué posiciones, al ocuparse, la dejan a ella sin uso.
@@ -23,7 +23,7 @@ aplicación. Esta es solo el consultor de restricciones, y por eso abre en un se
   `reglas.json` para reemplazar `datos/reglas.json` y que queden para todos.
 - Se instala en el celular y **funciona sin señal**.
 - **No pide nada a la red al abrir.** El mapa de vectores va dentro del archivo. La foto
-  satelital está apagada y es opcional: se enciende en el menú, y ahí se puede bajar
+  aérea está apagada y es opcional: se enciende en el menú, y ahí se puede bajar
   completa si quieres moverte sin esperas.
 
 ## Las dos entregas
@@ -36,13 +36,13 @@ aplicación. Esta es solo el consultor de restricciones, y por eso abre en un se
 ## Cómo está hecha
 
 TypeScript, sin librerías, sin servidor. El mapa es un **lienzo (canvas)**, no 7.000 elementos en
-el documento. Las 150 reglas se compilan **una vez** a tablas de enteros con un índice por posición
+el documento. Las 153 reglas se compilan **una vez** a tablas de enteros con un índice por posición
 de origen y otro por posición afectada; consultar cuesta microsegundos.
 
 ```
 src/nucleo/   sin pantalla
   10-tipos      categorías, tipos de dato, efectos
-  20-red        las 137 posiciones y las 150 reglas en tablas, en los dos sentidos
+  20-red        las 137 posiciones y las 153 reglas en tablas, en los dos sentidos
 src/ui/
   10-estado     qué se está mirando
   20-siluetas   cada tipo de avión, dibujado una vez como Path2D
@@ -77,11 +77,11 @@ El motor de reglas es el mismo que el de la aplicación grande, verificado contr
 
 ## De dónde salen los datos
 
-- `datos/reglas.json`: las 137 posiciones con su categoría mínima y máxima, y las 150 reglas de
+- `datos/reglas.json`: las 137 posiciones con su categoría mínima y máxima, y las 153 reglas de
   restricción. Es la misma tabla que usa la aplicación grande.
 - `datos/geo_mapa.json`: proyección, calles de rodaje, edificios y plataformas, de OpenStreetMap,
   corregidos a mano. De referencia, no cartografía oficial.
-- La foto satelital viene de Esri (World Imagery) y se baja al abrir.
+- La foto aérea es la ortoimagen Bogotá 2025 de IDECA (CC BY 4.0), limpiada en el proyecto del mapa grande. Solo se pide si la enciendes, y no cubre la esquina de las G.
 
 No es la asignación real de OPAIN: sirve para consultar y planear, no para operar.
 
