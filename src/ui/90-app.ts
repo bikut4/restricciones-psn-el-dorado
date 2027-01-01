@@ -11,6 +11,8 @@ interface Paquete {
   esquema: Esquema;
   flota: FlotaDatos;
   piso: PisoDatos;
+  /** Solo en el archivo suelto; la app los pide aparte, después de abrir. */
+  aviones?: AvionesDatos;
 }
 
 /* ---------- pantalla de carga ---------- */
@@ -44,6 +46,7 @@ async function arrancar(p: Paquete): Promise<void> {
   conectarInterfaz();
   vistaInicial();
   if (window.__fondoCam) window.__fondoCam();
+  if (p.aviones) ponerAviones(p.aviones);
   marcarSucio();
 
   /* Nada más que pedir: el mapa de vectores ya viene dentro del archivo.  La foto
@@ -502,7 +505,7 @@ const NOMBRE_MODELO: Record<string, string> = {
   '359': 'A350-900', '77W': '777-300ER', '77F': '777F', '74Y': '747-400F', '74N': '747-8F', 'E90': 'E190',
 };
 
-const nomModelo = (m: string): string => NOMBRE_MODELO[m] || m;
+const nomModelo = (m: string): string => NOMBRE_MODELO[m] || FLOTA.nombres?.[m] || m;
 
 /** Primero los comunes; después todos los demás, por categoría y código. */
 function listaModelos(): { comunes: string[]; resto: string[] } {
@@ -518,7 +521,7 @@ function pintarAvion(): void {
   cont.replaceChildren();
   const filtro = ($('avionBuscar') as HTMLInputElement).value.trim().toUpperCase();
   const pasa = (m: string): boolean => !filtro || m.includes(filtro) ||
-    (NOMBRE_MODELO[m] || '').toUpperCase().replace(/[\s-]/g, '').includes(filtro.replace(/[\s-]/g, ''));
+    nomModelo(m).toUpperCase().replace(/[\s-]/g, '').includes(filtro.replace(/[\s-]/g, ''));
   const { comunes, resto } = listaModelos();
   const grupo = (titulo: string, lista: string[]): void => {
     const vis = lista.filter(pasa);

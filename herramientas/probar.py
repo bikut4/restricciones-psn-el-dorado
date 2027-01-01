@@ -101,6 +101,12 @@ with sync_playwright() as p:
         pg.evaluate("limpiarSeleccion();document.querySelector('[data-s=t2]').click()"); pg.wait_for_timeout(500)
         nuevo = [sinred, g == ['00,01,01', '10,10,10', '00,00,00'], seguro == 1, dentro, cuadros > 1, hoja, pg.evaluate("isFinite(CAM.k)&&document.documentElement.scrollWidth<=innerWidth")]
         if not all(nuevo): e15ok = False; e15 = ['nuevo', nuevo, g, seguro, red[:2]]
+        # la zona G: su piso no está en la foto, sale de la carpeta propia; y los aviones son los del modelo 3D
+        pg.evaluate("CAM.cx=1640;CAM.cy=850;CAM.k=1;marcarSucio();window.__fondoCam()")
+        pg.wait_for_timeout(500)
+        g = pg.evaluate("[puestos.r.size,!!relleno,[...MODELOS3D.values()].filter(Boolean).length,Object.keys(AVIONES.de).filter(m=>!AVIONES.im[AVIONES.de[m]]).length,[...RED.catDeModelo.keys()].filter(m=>!(m in AVIONES.de)||!FLOTA.acft[m]).length]")
+        if g[0] < 1 or not g[1]: fallos.append(nombre + ': la zona G queda sin piso')
+        if g[2] < 1 or g[3] or g[4]: fallos.append(nombre + ': aviones sin imagen o sin medida ' + str(g))
         pg.evaluate("document.querySelector('[data-capa=fondo]').click();document.getElementById('btnVista').click()")
         ok = (e15ok and n == 137 and afecta == 3 and 0 < caben744 < 60 and cabenC > 80 and inverso > 0 and not errs)
         print(('OK  ' if ok else 'FALLA') + '  %-11s %s · cierra=%d · la cierran=%d · cabe el 744 en %d · cat C en %d · E15 %s %s' % (

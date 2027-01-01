@@ -17,5 +17,9 @@ sal = {
     'br': [[[x(a), y(b)] for a, b in q[0]] for q in pu['brazos'] if q[1] == 2 and len(q[0]) == 4 and anc(q[0]) < 16],
     'ma': {k: [q[0], q[1], q[2], [t[0] for t in q[5]]] for k, q in ma.items() if q[5]},
 }
+try:  # lo de la zona G (herramientas/zona_g.py) se conserva
+    sal.update({k: q for k, q in json.load(io.open(R + 'datos/piso.json', encoding='utf-8')).items() if k in ('r', 'vr')})
+except OSError:
+    pass
 io.open(R + 'datos/piso.json', 'w', encoding='utf-8').write(json.dumps(sal, separators=(',', ':')))
 print('piso.json', os.path.getsize(R + 'datos/piso.json'), 'versión', v)

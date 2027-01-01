@@ -76,3 +76,11 @@ Antes de dar algo por terminado: `armar` y `probar`, y que `probar` diga **TODO 
   córrelo si allá cambia la foto.
 - Las G: `SALIDAS` en `10-estado.ts` (por la G6 o por la G4) sale de los textos `MOVE:` de las reglas. El trazado sobre el mapa es guía.
 - `datos/fuente/` es copia de `data/{emb,reglas,geo_mapa}.json` del mapa grande: si cambian allá las reglas, cópialos y corre `exportar.py`.
+
+## Aviones reales y piso completo (31 dic 2026)
+
+- `datos/aviones.json` (imágenes, `de` = modelo → imagen) y `datos/flota.json` (medidas y nombres) salen de `python3 -I herramientas/aviones.py http://127.0.0.1:PUERTO/`
+  con una copia del mapa grande servida ahí. Córrelo si allá cambian los modelos o las medidas. En la app llegan después de abrir (`ponerAviones`);
+  mientras tanto, y si faltan, se ve la silueta. `estampaDe` (`20-siluetas.ts`) pone el borde y el tinte según el estado (`suave`, `fuerte`, `elegida`).
+- La foto no trae la zona G ni los alrededores: `herramientas/zona_g.py <mapa grande>` recrea ese piso en `datos/piso_g/` (`r0` todo el mapa, `r{i}_{j}` la
+  esquina a 25 cm), con transparencia: va **encima** de la foto y se funde con ella. El archivo suelto lo pide a la página publicada (`dist/app/piso/`).

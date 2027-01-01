@@ -542,35 +542,97 @@ function envergaduraDe(p, modelo) {
 }
 const ESTAMPAS = new Map();
 /** Tamaños a los que se guarda la estampa; se pega escalada al tamaño exacto. */
-const ESCALONES = [12, 18, 26, 38, 54, 76, 108, 152, 214, 300];
+const ESCALONES = [12, 18, 26, 38, 54, 76, 108, 152, 214, 300, 430, 600];
 const escalonDe = (px) => {
     for (const e of ESCALONES)
         if (px <= e)
             return e;
-    return 0; /* más grande que el último: se dibuja el trazo real */
+    return 600;
 };
-function estampaDe(modelo, color, escalon, dpr) {
-    const clave = modelo + '|' + color + '|' + escalon + '|' + dpr;
+let AVIONES = null;
+const MODELOS3D = new Map();
+/** La imagen lleva este espacio alrededor del avión, para la sombra. */
+const MARGEN3D = 1.1;
+function ponerAviones(a) { AVIONES = a; MODELOS3D.clear(); ESTAMPAS.clear(); if (ctx)
+    marcarSucio(); }
+function modelo3D(modelo) {
+    const n = AVIONES ? AVIONES.de[modelo] ?? AVIONES.de['320'] : undefined;
+    if (n === undefined)
+        return null;
+    const ya = MODELOS3D.get(n);
+    if (ya !== undefined)
+        return ya;
+    MODELOS3D.set(n, null);
+    const foto = new Image();
+    foto.onload = () => {
+        /* máscara del avión sin su sombra: sirve para el borde y el tinte de color */
+        const m = document.createElement('canvas');
+        m.width = foto.naturalWidth;
+        m.height = foto.naturalHeight;
+        const g = m.getContext('2d');
+        g.drawImage(foto, 0, 0);
+        const d = g.getImageData(0, 0, m.width, m.height), q = d.data;
+        for (let i = 0; i < q.length; i += 4) {
+            const luz = Math.max(q[i], q[i + 1], q[i + 2]);
+            q[i + 3] = luz > 90 ? Math.max(0, Math.min(255, (q[i + 3] - 120) * 2.4)) : q[i + 3] > 236 ? q[i + 3] : 0;
+        }
+        g.putImageData(d, 0, 0);
+        MODELOS3D.set(n, { foto, mascara: m });
+        ESTAMPAS.clear();
+        marcarSucio();
+    };
+    foto.src = 'data:image/webp;base64,' + AVIONES.im[n];
+    return null;
+}
+function estampaDe(modelo, color, marca, escalon) {
+    const den = densidadPlena(), clave = modelo + '|' + color + '|' + marca + '|' + escalon + '|' + den;
     const ya = ESTAMPAS.get(clave);
     if (ya)
         return ya;
-    const s = silueta(modelo);
-    const largo = Math.max(s.b, s.l);
+    if (ESTAMPAS.size > 260)
+        ESTAMPAS.clear();
+    const s = silueta(modelo), m3 = modelo3D(modelo);
+    const largo = Math.max(s.b, s.l) * MARGEN3D, esc = escalon / s.b;
+    const borde = marca === 'elegida' ? Math.max(2, Math.min(4.5, escalon * 0.035)) : Math.max(0.8, Math.min(2.6, escalon * 0.018));
     /* el lienzo es cuadrado para poder girarlo sin recortar */
-    const lado = Math.ceil(escalon * (largo / s.b) * 1.08);
+    const lado = Math.ceil(esc * largo + borde * 2 + 2);
     const c = document.createElement('canvas');
-    c.width = Math.ceil(lado * dpr);
-    c.height = Math.ceil(lado * dpr);
+    c.width = c.height = Math.ceil(lado * den);
     const g = c.getContext('2d');
-    const esc = (escalon / s.b) * dpr;
-    g.setTransform(esc, 0, 0, esc, (lado * dpr) / 2, (lado * dpr) / 2);
-    g.fillStyle = color;
-    g.fill(s.cuerpo);
-    g.fill(s.piezas);
-    if (escalon >= 38) {
-        g.fillStyle = '#ffffff';
-        g.globalAlpha = 0.4;
-        g.fill(s.claro);
+    if (m3) {
+        const w = esc * largo, x0 = (lado - w) / 2;
+        const tenido = document.createElement('canvas');
+        tenido.width = c.width;
+        tenido.height = c.height;
+        const t = tenido.getContext('2d');
+        t.setTransform(den, 0, 0, den, 0, 0);
+        t.imageSmoothingQuality = 'high';
+        t.drawImage(m3.mascara, x0, x0, w, w);
+        t.globalCompositeOperation = 'source-in';
+        t.fillStyle = color;
+        t.fillRect(0, 0, lado, lado);
+        g.setTransform(den, 0, 0, den, 0, 0);
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(m3.foto, x0, x0, w, w); /* con su sombra */
+        for (let i = 0; i < 16; i++)
+            g.drawImage(tenido, Math.cos(i * Math.PI / 8) * borde, Math.sin(i * Math.PI / 8) * borde, lado, lado);
+        g.drawImage(m3.foto, x0, x0, w, w);
+        /* de lejos el borde casi no se ve: el tinte sube para que el estado se siga leyendo */
+        const lejos = Math.max(0, Math.min(1, (60 - escalon) / 40));
+        g.globalCompositeOperation = 'multiply';
+        g.globalAlpha = marca === 'suave' ? 0.1 + 0.6 * lejos : marca === 'fuerte' ? 0.62 + 0.3 * lejos : 0.3 + 0.55 * lejos;
+        g.drawImage(tenido, 0, 0, lado, lado);
+    }
+    else {
+        g.setTransform(esc * den, 0, 0, esc * den, (lado * den) / 2, (lado * den) / 2);
+        g.fillStyle = color;
+        g.fill(s.cuerpo);
+        g.fill(s.piezas);
+        if (escalon >= 38) {
+            g.fillStyle = '#ffffff';
+            g.globalAlpha = 0.4;
+            g.fill(s.claro);
+        }
     }
     const e = { lienzo: c, lado };
     ESTAMPAS.set(clave, e);
@@ -796,14 +858,16 @@ function pintar() {
     /* mientras se arrastra no se escriben los rótulos: el texto es lo más caro de dibujar */
     if (EST.capas.rotulos && !EST.moviendo)
         dibujarRotulos(v);
+    if (!EST.moviendo)
+        dibujarSalidas(true);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 function dibujarPlataformas(v) {
     const r = 38 * UPM;
-    ctx.globalAlpha = EST.capas.fondo ? 0.3 : 0.9;
+    if (EST.capas.fondo)
+        return; /* la foto ya trae el piso */
+    ctx.globalAlpha = 0.9;
     for (let p = 0; p < RED.n; p++) {
-        if (EST.capas.fondo && !/^G/.test(RED.ids[p]))
-            continue; /* la foto ya trae el piso; solo le falta la esquina de las G */
         if (!visible(v, PX[p], PY[p], r))
             continue;
         ctx.beginPath();
@@ -963,7 +1027,7 @@ const G_DER = [[1728, 920], [1775, 926], [1812, 892], [1850, 862], [1905, 894], 
 const G_EJE = [[1394, 886], [1470, 872], [1550, 897], [1640, 930], [1728, 920]];
 const G_IZQ = [[1394, 886], [1372, 930], [1354, 1004], [1308, 996], [1249, 1012], [1200, 1062], [1150, 1110]];
 const hayG = () => [...EST.seleccion].some((p) => /^G[2-9]$/.test(RED.ids[p]));
-function dibujarSalidas() {
+function dibujarSalidas(letras = false) {
     if (EST.vista !== 'real' || !hayG())
         return;
     const linea = (P) => { ctx.beginPath(); P.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); };
@@ -972,14 +1036,17 @@ function dibujarSalidas() {
     ctx.lineWidth = Math.max(9, 4 / CAM.k);
     ctx.strokeStyle = COLOR.avionLimitado;
     ctx.globalAlpha = 0.35;
-    linea(G_EJE);
+    if (!letras)
+        linea(G_EJE);
     ctx.globalAlpha = 0.9;
     for (const [P, si, t] of [[G_DER, libreDer, 'Salida por G6'], [G_IZQ, libreIzq, 'Salida por G4']]) {
         ctx.strokeStyle = si ? COLOR.avionElegido : COLOR.avionCerrado;
         ctx.fillStyle = ctx.strokeStyle;
-        ctx.setLineDash(si ? [] : [16, 14]);
-        linea(P);
-        ctx.setLineDash([]);
+        if (!letras) {
+            ctx.setLineDash(si ? [] : [16, 14]);
+            linea(P);
+            ctx.setLineDash([]);
+        }
         const [x, y] = P[P.length - 1], [a, b] = P[P.length - 2], h = 15 / CAM.k;
         ctx.save();
         ctx.translate(x, y);
@@ -1000,7 +1067,7 @@ function dibujarSalidas() {
             ctx.stroke();
         }
         ctx.restore();
-        if (EST.moviendo)
+        if (!letras)
             continue;
         ctx.font = `800 ${13 / CAM.k}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
@@ -1027,40 +1094,36 @@ function colorDe(p) {
 function dibujarAviones(v) {
     const conAvion = hayAvion();
     const radioMax = 80 * UPM; /* ningún avión pasa de eso: sirve para descartar rápido */
-    for (let p = 0; p < RED.n; p++) {
+    /* encima van las afectadas y de último la elegida: así ninguna vecina las tapa */
+    const orden = [];
+    for (let p = 0; p < RED.n; p++)
+        if (!AFECTADAS.has(p) && !SALIDAS.has(p) && !EST.seleccion.has(p))
+            orden.push(p);
+    for (const p of new Set([...SALIDAS.keys(), ...AFECTADAS.keys()]))
+        if (!EST.seleccion.has(p))
+            orden.push(p);
+    orden.push(...EST.seleccion);
+    for (const p of orden) {
         if (OCULTA[p])
             continue;
         if (!visible(v, PX[p], PY[p], radioMax))
             continue;
         const modelo = modeloParaPosicion(p);
         const b = envergaduraDe(p, modelo);
-        const s = silueta(modelo);
-        const esc = (b / s.b) * UPM;
         const entra = !conAvion || CABEN.has(p);
         const color = colorDe(p);
         if (conAvion && !entra && EST.atenuarNoCaben && !EST.seleccion.has(p) && !AFECTADAS.has(p))
             ctx.globalAlpha = 0.16;
-        /* envergadura en pantalla: decide si se pega una estampa o se traza de verdad */
+        /* envergadura en pantalla: decide qué estampa se pega */
         const pxEnv = b * UPM * CAM.k;
         const escalon = escalonDe(pxEnv);
         ctx.save();
         ctx.translate(PX[p], PY[p]);
         ctx.rotate(PROT[p]);
-        if (escalon) {
-            const e = estampaDe(modelo, color, escalon, dpr);
-            const lado = (e.lado / escalon) * b * UPM; /* del escalón al tamaño real del mundo */
-            ctx.drawImage(e.lienzo, -lado / 2, -lado / 2, lado, lado);
-        }
-        else {
-            ctx.scale(esc, esc);
-            ctx.fillStyle = color;
-            ctx.fill(s.cuerpo);
-            ctx.fill(s.piezas);
-            ctx.fillStyle = '#ffffff';
-            ctx.globalAlpha *= 0.4;
-            ctx.fill(s.claro);
-            ctx.globalAlpha /= 0.4;
-        }
+        const marca = EST.seleccion.has(p) ? 'elegida' : AFECTADAS.has(p) || color === COLOR.avionCerrado ? 'fuerte' : 'suave';
+        const e = estampaDe(modelo, color, marca, escalon);
+        const lado = (e.lado / escalon) * b * UPM; /* del escalón al tamaño real del mundo */
+        ctx.drawImage(e.lienzo, -lado / 2, -lado / 2, lado, lado);
         ctx.restore();
         if (conAvion && entra && !EST.seleccion.has(p) && !AFECTADAS.has(p)) {
             ctx.beginPath();
@@ -1095,7 +1158,10 @@ function dibujarRotulos(v) {
     for (const p of orden) {
         if (OCULTA[p])
             continue;
-        const y = PY[p] + 30 * UPM;
+        /* el número va justo debajo del avión dibujado, no encima */
+        const mod = modeloParaPosicion(p), sil = silueta(mod), env = envergaduraDe(p, mod);
+        const alto = Math.max(Math.abs(Math.cos(PROT[p])) * sil.l / sil.b, Math.abs(Math.sin(PROT[p]))) * 0.5 * env;
+        const y = PY[p] + Math.max(20, alto) * UPM + px * 0.62;
         if (!visible(v, PX[p], y, 40 * UPM))
             continue;
         const t = E15IDX.includes(p) ? rotuloE15 : RED.ids[p];
@@ -1343,24 +1409,29 @@ function conectarGestos(el, alTocar) {
    Vive fuera del lienzo, en su propia capa, y se mueve con una sola transformación.
    - `n0`  todo el aeropuerto a 2 m por punto
    - `a`   cuadros de 256 m a 25 cm;  `b` cuadros de 64 m a 8 cm, solo plataformas
+   - `r`   lo que esa foto no cubre (la zona de mantenimiento G y el borde del mapa): recreado con el mapa abierto y texturas de la misma
+           foto (herramientas/zona_g.py); este sí es de aquí, carpeta piso/ de la aplicación
    Arranca APAGADA: esta aplicación responde con el mapa de vectores y no pide nada a la red al abrir. */
 let PISO;
 let capaFondo;
 let encendida = false;
 let temporizador = 0;
-const LADO = { a: 512, b: 128 };
-const hayCuadro = { a: new Set(), b: new Set() };
-const puestos = { a: new Map(), b: new Map() };
+const LADO = { a: 512, b: 128, r: 512 }, ENCIMA = { a: 2, b: 3, r: 5 };
+const hayCuadro = { a: new Set(), b: new Set(), r: new Set() };
+const puestos = { a: new Map(), b: new Map(), r: new Map() };
 const fallidos = new Map();
-let general = null;
+let general = null, relleno = null;
 let avisoFallo = null;
 const baseFoto = () => (/\.github\.io$/.test(location.hostname) ? '' : 'https://bikut4.github.io') +
     '/mapa-psn-el-dorado-ocupacion/simulacion/piso/';
-const urlCuadro = (n) => baseFoto() + n + '.webp?v=' + PISO.v;
+/** En la app instalada van al lado; el archivo suelto los toma de la página publicada. */
+const basePropia = () => /^http/.test(location.protocol) && /\/app\//.test(location.pathname) ? './piso/'
+    : 'https://bikut4.github.io/restricciones-psn-el-dorado/dist/app/piso/';
+const urlCuadro = (n) => n[0] === 'r' ? basePropia() + n + '.webp?v=' + PISO.vr : baseFoto() + n + '.webp?v=' + PISO.v;
 function iniciarFondo(el, p) {
     PISO = p;
     capaFondo = el;
-    for (const k of ['a', 'b'])
+    for (const k of ['a', 'b', 'r'])
         for (const [x, y] of p[k])
             hayCuadro[k].add(x + '_' + y);
     window.__fondoCam = () => {
@@ -1383,6 +1454,11 @@ function cuadro_(n, x, y, w, h, z) {
 function ponerCuadros() {
     if (EST.vista !== 'real' || !encendida)
         return;
+    if (!relleno) {
+        relleno = cuadro_('r0', 0, 0, GEO.W, GEO.H, 4);
+        relleno.onerror = () => { relleno?.remove(); relleno = null; setTimeout(ponerCuadros, 20000); };
+        capaFondo.append(relleno);
+    }
     if (!general) {
         general = cuadro_('n0', 512, 0, 11264, 7680, 1);
         general.onerror = () => {
@@ -1395,6 +1471,7 @@ function ponerCuadros() {
         capaFondo.append(general);
     }
     const q = CAM.k * Math.min(2, window.devicePixelRatio || 1);
+    capaCuadros('r', q > 0.3);
     capaCuadros('a', q > 0.42);
     capaCuadros('b', q > 2.1);
 }
@@ -1426,8 +1503,8 @@ function capaCuadros(k, van) {
         }
     faltan.sort((a, b) => a[3] - b[3]);
     for (const [n, x, y] of faltan) {
-        const i = cuadro_(k + n, x * L, y * L, L, L, k === 'a' ? 2 : 3);
-        i.onerror = () => { i.remove(); M.delete(n); fallidos.set(k + n, Date.now() + 15000); };
+        const i = cuadro_(k + n, x * L, y * L, L, L, ENCIMA[k]);
+        i.onerror = () => { i.remove(); M.delete(n); fallidos.set(k + n, Date.now() + 6000); setTimeout(ponerCuadros, 6500); }; /* se vuelve a pedir solo */
         capaFondo.append(i);
         M.set(n, i);
     }
@@ -1443,7 +1520,7 @@ function encenderFoto(on) {
 }
 /** Baja la vista general y el detalle medio de todo el aeropuerto; en la app instalada quedan guardados. */
 async function precargarFoto(avisar) {
-    const cola = ['n0', ...PISO.a.map(([x, y]) => 'a' + x + '_' + y)], total = cola.length;
+    const cola = ['r0', 'n0', ...PISO.r.map(([x, y]) => 'r' + x + '_' + y), ...PISO.a.map(([x, y]) => 'a' + x + '_' + y)], total = cola.length;
     let hechas = 0, malas = 0, sig = 0;
     const obrero = async () => {
         while (sig < total && malas < 8) {
@@ -1915,6 +1992,8 @@ async function arrancar(p) {
     vistaInicial();
     if (window.__fondoCam)
         window.__fondoCam();
+    if (p.aviones)
+        ponerAviones(p.aviones);
     marcarSucio();
     /* Nada más que pedir: el mapa de vectores ya viene dentro del archivo.  La foto
        satelital solo se baja si el usuario la enciende en el menú. */
@@ -2452,7 +2531,7 @@ const NOMBRE_MODELO = {
     'AT7': 'ATR 72', '76Y': '767-300F', '33X': 'A330-200F', '332': 'A330-200', '333': 'A330-300',
     '359': 'A350-900', '77W': '777-300ER', '77F': '777F', '74Y': '747-400F', '74N': '747-8F', 'E90': 'E190',
 };
-const nomModelo = (m) => NOMBRE_MODELO[m] || m;
+const nomModelo = (m) => NOMBRE_MODELO[m] || FLOTA.nombres?.[m] || m;
 /** Primero los comunes; después todos los demás, por categoría y código. */
 function listaModelos() {
     const hay = new Set(RED.catDeModelo.keys());
@@ -2465,7 +2544,7 @@ function pintarAvion() {
     cont.replaceChildren();
     const filtro = $('avionBuscar').value.trim().toUpperCase();
     const pasa = (m) => !filtro || m.includes(filtro) ||
-        (NOMBRE_MODELO[m] || '').toUpperCase().replace(/[\s-]/g, '').includes(filtro.replace(/[\s-]/g, ''));
+        nomModelo(m).toUpperCase().replace(/[\s-]/g, '').includes(filtro.replace(/[\s-]/g, ''));
     const { comunes, resto } = listaModelos();
     const grupo = (titulo, lista) => {
         const vis = lista.filter(pasa);

@@ -20,6 +20,8 @@ interface FlotaDatos {
   acft: Record<string, { b: number; l: number; sw?: number; epos?: number[]; rear?: number; rear3?: number; prop?: number; nose?: number; high?: number; turbo?: number; w?: number }>;
   enverg: Record<string, number>;
   env_std: Record<string, number>;
+  /** Nombre corriente de los modelos: '32N' es A320neo. */
+  nombres?: Record<string, string>;
 }
 
 const EST = {

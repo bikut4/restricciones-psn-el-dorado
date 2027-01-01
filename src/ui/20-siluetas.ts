@@ -131,33 +131,98 @@ function envergaduraDe(p: number, modelo: string): number {
 interface Estampa { lienzo: HTMLCanvasElement; lado: number; }
 const ESTAMPAS = new Map<string, Estampa>();
 /** Tamaños a los que se guarda la estampa; se pega escalada al tamaño exacto. */
-const ESCALONES = [12, 18, 26, 38, 54, 76, 108, 152, 214, 300];
+const ESCALONES = [12, 18, 26, 38, 54, 76, 108, 152, 214, 300, 430, 600];
 const escalonDe = (px: number): number => {
   for (const e of ESCALONES) if (px <= e) return e;
-  return 0;                      /* más grande que el último: se dibuja el trazo real */
+  return 600;
 };
 
-function estampaDe(modelo: string, color: string, escalon: number, dpr: number): Estampa {
-  const clave = modelo + '|' + color + '|' + escalon + '|' + dpr;
+/* ---------- los aviones del modelo 3D ----------
+   La misma imagen que dibuja el mapa grande con su modelo 3D, vista desde arriba (herramientas/aviones.py).
+   Cada una se abre la primera vez que hace falta; mientras llega se ve la silueta de siempre. */
+interface AvionesDatos { de: Record<string, number>; im: string[]; }
+interface Modelo3D { foto: HTMLImageElement; mascara: HTMLCanvasElement; }
+let AVIONES: AvionesDatos | null = null;
+const MODELOS3D = new Map<number, Modelo3D | null>();
+/** La imagen lleva este espacio alrededor del avión, para la sombra. */
+const MARGEN3D = 1.1;
+
+function ponerAviones(a: AvionesDatos): void { AVIONES = a; MODELOS3D.clear(); ESTAMPAS.clear(); if (ctx) marcarSucio(); }
+
+function modelo3D(modelo: string): Modelo3D | null {
+  const n = AVIONES ? AVIONES.de[modelo] ?? AVIONES.de['320'] : undefined;
+  if (n === undefined) return null;
+  const ya = MODELOS3D.get(n);
+  if (ya !== undefined) return ya;
+  MODELOS3D.set(n, null);
+  const foto = new Image();
+  foto.onload = () => {
+    /* máscara del avión sin su sombra: sirve para el borde y el tinte de color */
+    const m = document.createElement('canvas');
+    m.width = foto.naturalWidth; m.height = foto.naturalHeight;
+    const g = m.getContext('2d')!;
+    g.drawImage(foto, 0, 0);
+    const d = g.getImageData(0, 0, m.width, m.height), q = d.data;
+    for (let i = 0; i < q.length; i += 4) {
+      const luz = Math.max(q[i], q[i + 1], q[i + 2]);
+      q[i + 3] = luz > 90 ? Math.max(0, Math.min(255, (q[i + 3] - 120) * 2.4)) : q[i + 3] > 236 ? q[i + 3] : 0;
+    }
+    g.putImageData(d, 0, 0);
+    MODELOS3D.set(n, { foto, mascara: m });
+    ESTAMPAS.clear();
+    marcarSucio();
+  };
+  foto.src = 'data:image/webp;base64,' + AVIONES!.im[n];
+  return null;
+}
+
+/** Cómo se marca un avión: su color va en el borde; cerrada y con límite tiñen además todo el avión. */
+type Marca = 'suave' | 'fuerte' | 'elegida';
+
+function estampaDe(modelo: string, color: string, marca: Marca, escalon: number): Estampa {
+  const den = densidadPlena(), clave = modelo + '|' + color + '|' + marca + '|' + escalon + '|' + den;
   const ya = ESTAMPAS.get(clave);
   if (ya) return ya;
-  const s = silueta(modelo);
-  const largo = Math.max(s.b, s.l);
+  if (ESTAMPAS.size > 260) ESTAMPAS.clear();
+  const s = silueta(modelo), m3 = modelo3D(modelo);
+  const largo = Math.max(s.b, s.l) * MARGEN3D, esc = escalon / s.b;
+  const borde = marca === 'elegida' ? Math.max(2, Math.min(4.5, escalon * 0.035)) : Math.max(0.8, Math.min(2.6, escalon * 0.018));
   /* el lienzo es cuadrado para poder girarlo sin recortar */
-  const lado = Math.ceil(escalon * (largo / s.b) * 1.08);
+  const lado = Math.ceil(esc * largo + borde * 2 + 2);
   const c = document.createElement('canvas');
-  c.width = Math.ceil(lado * dpr);
-  c.height = Math.ceil(lado * dpr);
+  c.width = c.height = Math.ceil(lado * den);
   const g = c.getContext('2d')!;
-  const esc = (escalon / s.b) * dpr;
-  g.setTransform(esc, 0, 0, esc, (lado * dpr) / 2, (lado * dpr) / 2);
-  g.fillStyle = color;
-  g.fill(s.cuerpo);
-  g.fill(s.piezas);
-  if (escalon >= 38) {
-    g.fillStyle = '#ffffff';
-    g.globalAlpha = 0.4;
-    g.fill(s.claro);
+  if (m3) {
+    const w = esc * largo, x0 = (lado - w) / 2;
+    const tenido = document.createElement('canvas');
+    tenido.width = c.width; tenido.height = c.height;
+    const t = tenido.getContext('2d')!;
+    t.setTransform(den, 0, 0, den, 0, 0);
+    t.imageSmoothingQuality = 'high';
+    t.drawImage(m3.mascara, x0, x0, w, w);
+    t.globalCompositeOperation = 'source-in';
+    t.fillStyle = color;
+    t.fillRect(0, 0, lado, lado);
+    g.setTransform(den, 0, 0, den, 0, 0);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(m3.foto, x0, x0, w, w);                       /* con su sombra */
+    for (let i = 0; i < 16; i++) g.drawImage(tenido, Math.cos(i * Math.PI / 8) * borde, Math.sin(i * Math.PI / 8) * borde, lado, lado);
+    g.drawImage(m3.foto, x0, x0, w, w);
+    /* de lejos el borde casi no se ve: el tinte sube para que el estado se siga leyendo */
+    const lejos = Math.max(0, Math.min(1, (60 - escalon) / 40));
+    g.globalCompositeOperation = 'multiply';
+    g.globalAlpha = marca === 'suave' ? 0.1 + 0.6 * lejos : marca === 'fuerte' ? 0.62 + 0.3 * lejos : 0.3 + 0.55 * lejos;
+    g.drawImage(tenido, 0, 0, lado, lado);
+  } else {
+    g.setTransform(esc * den, 0, 0, esc * den, (lado * den) / 2, (lado * den) / 2);
+    g.fillStyle = color;
+    g.fill(s.cuerpo);
+    g.fill(s.piezas);
+    if (escalon >= 38) {
+      g.fillStyle = '#ffffff';
+      g.globalAlpha = 0.4;
+      g.fill(s.claro);
+    }
   }
   const e: Estampa = { lienzo: c, lado };
   ESTAMPAS.set(clave, e);
